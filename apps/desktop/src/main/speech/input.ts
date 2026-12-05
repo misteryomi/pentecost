@@ -1,6 +1,7 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
 import { EventEmitter } from 'node:events'
 import { cpus } from 'node:os'
+import { loadVocabulary, writeHotwords } from './hotwords.ts'
 import type { SpeechModel } from './model.ts'
 import type { WorkerRequest, WorkerResponse } from './worker.ts'
 
@@ -22,6 +23,8 @@ export class SpeechInput extends EventEmitter<SpeechEvents> {
   constructor(
     private readonly workerPath: string,
     private readonly model: SpeechModel,
+    /** Where to write the church word list for the recognizer. */
+    private readonly hotwordsPath: string,
   ) {
     super()
   }
@@ -30,8 +33,17 @@ export class SpeechInput extends EventEmitter<SpeechEvents> {
     return this.child !== null && this.ready
   }
 
-  async start(language: string): Promise<void> {
+  /**
+   * @param churchWords names and words to listen out for (from "Keep these words as they are"),
+   *   or null to turn the word list off.
+   */
+  async start(language: string, churchWords: string[] | null): Promise<void> {
     if (this.child) return
+    let hotwordsFile: string | undefined
+    if (churchWords) {
+      writeHotwords(this.hotwordsPath, churchWords, loadVocabulary(this.model.paths().tokens))
+      hotwordsFile = this.hotwordsPath
+    }
     const child = utilityProcess.fork(this.workerPath, [], { serviceName: 'Pentecost speech recognition', stdio: 'inherit' })
     this.child = child
     this.ready = false
@@ -73,7 +85,7 @@ export class SpeechInput extends EventEmitter<SpeechEvents> {
         }
       })
       const threads = Math.max(1, Math.min(4, Math.floor(cpus().length / 2)))
-      this.post({ type: 'start', model: this.model.paths(), language, threads })
+      this.post({ type: 'start', model: this.model.paths(), language, threads, hotwordsFile })
     }).catch((error) => {
       this.kill()
       throw error

@@ -20,6 +20,7 @@ const els = {
   listen: $<HTMLButtonElement>('listen'),
   device: $<HTMLSelectElement>('device'),
   meter: $('meter-fill'),
+  boost: $<HTMLInputElement>('boost'),
   speechModel: $('speech-model'),
   speechError: $('speech-error'),
   session: $<HTMLButtonElement>('session'),
@@ -258,6 +259,7 @@ function renderSpeech(next: AppState): void {
   els.speechError.textContent = sp.error ?? ''
 
   if (document.activeElement !== els.device) els.device.value = next.settings.audioDevice
+  els.boost.checked = next.settings.boostChurchWords
   void syncCapture(next)
 }
 
@@ -353,6 +355,7 @@ els.device.onchange = async () => {
     await syncCapture(state)
   }
 }
+els.boost.onchange = () => api.updateSettings({ boostChurchWords: els.boost.checked })
 navigator.mediaDevices.addEventListener('devicechange', () => void refreshDevices())
 void refreshDevices()
 els.provider.onchange = () => api.updateSettings({ provider: els.provider.value as ProviderId })

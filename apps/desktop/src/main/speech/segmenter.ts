@@ -2,8 +2,10 @@
  * Turns a streaming speech recognizer's growing transcript into sentences.
  *
  * The recognizer gives the text decoded since its last reset, plus how many decoder frames
- * have passed with no new token ("trailing blanks"). A streaming transducer only ever adds to
- * that text, so everything before `consumed` has already been handed out.
+ * have passed with no new token ("trailing blanks"). What has been handed out is tracked by
+ * word count, not character position: with beam search (used for the church word list) the
+ * recognizer revises words it already wrote, and a character position would then point into
+ * the middle of them and re-send text.
  *
  * Streaming recognizers add little punctuation to live speech (on real sermon recordings
  * only ~15% of sentences ended in a full stop), so pauses do most of the work. A sentence is
@@ -48,7 +50,10 @@ const HAS_WORDS = /[\p{L}\p{N}]/u
 const LEADING_PUNCTUATION = /^[\s,.;:،؛!?…-]+/u
 
 export class SentenceSegmenter {
+  /** Characters of the current text already handed out; recomputed from `sentWords` each update. */
   private consumed = 0
+  /** Words handed out since the recognizer's last reset. */
+  private sentWords = 0
   private lastPartial = ''
   private readonly pauseBlanks: number
   private readonly breathBlanks: number
@@ -72,14 +77,14 @@ export class SentenceSegmenter {
   /** Feed the recognizer's current text and trailing blank frames after each decode. */
   update(text: string, trailingBlanks: number): SegmenterResult {
     const events: SegmenterEvent[] = []
-    if (text.length < this.consumed) this.consumed = 0 // recognizer was reset elsewhere
+    this.consumed = offsetAfterWords(text, this.sentWords)
 
     // 1. Whole sentences the speaker has moved on from.
     let pending = text.slice(this.consumed)
     let lastEnd = -1
     for (const match of pending.matchAll(SENTENCE_END)) lastEnd = match.index + match[0].length
     if (lastEnd > 0) {
-      this.emitFinals(pending.slice(0, lastEnd), events)
+      this.emit(pending.slice(0, lastEnd), events)
       this.consumed += lastEnd
       pending = text.slice(this.consumed)
     }
@@ -90,7 +95,7 @@ export class SentenceSegmenter {
     const finished = /[.?!…。؟！？]["'”’)\]]*\s*$/.test(pending)
     const fragment = !finished && wordCount(pending) < this.minWords && trailingBlanks < this.longPauseBlanks
     if (paused && pending.trim() && !fragment) {
-      this.emitFinals(pending, events)
+      this.emit(pending, events)
       this.consumed = text.length
       pending = ''
     }
@@ -103,7 +108,7 @@ export class SentenceSegmenter {
       const comma = commaCut(pending)
       const cut = comma > 0 ? comma : lastWordCut(pending)
       if (cut > 0) {
-        this.emitFinals(pending.slice(0, cut), events)
+        this.emit(pending.slice(0, cut), events)
         this.consumed += cut
         pending = text.slice(this.consumed)
       }
@@ -114,7 +119,7 @@ export class SentenceSegmenter {
       const comma = commaCut(pending)
       const cut = comma > 0 ? comma : lastWordCut(pending)
       if (cut > 0) {
-        this.emitFinals(pending.slice(0, cut), events)
+        this.emit(pending.slice(0, cut), events)
         this.consumed += cut
         pending = text.slice(this.consumed)
       }
@@ -136,6 +141,7 @@ export class SentenceSegmenter {
         if (keep) events.push({ type: 'final', text: keep })
       }
       this.consumed = 0
+      this.sentWords = 0
       this.lastPartial = ''
     }
     return { events, reset }
@@ -144,11 +150,18 @@ export class SentenceSegmenter {
   /** At the end of listening: everything left is a sentence. */
   flush(text: string): SegmenterEvent[] {
     const events: SegmenterEvent[] = []
-    const pending = text.slice(Math.min(this.consumed, text.length))
+    const pending = text.slice(offsetAfterWords(text, this.sentWords))
     if (pending.trim()) this.emitFinals(pending, events)
     this.consumed = 0
+    this.sentWords = 0
     this.lastPartial = ''
     return events
+  }
+
+  /** Hands out a chunk of the text and counts its words as sent. */
+  private emit(chunk: string, events: SegmenterEvent[]): void {
+    this.sentWords += countWords(chunk)
+    this.emitFinals(chunk, events)
   }
 
   private emitFinals(chunk: string, events: SegmenterEvent[]): void {
@@ -167,6 +180,22 @@ export class SentenceSegmenter {
     }
     add(chunk.slice(start).trim())
   }
+}
+
+function countWords(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length
+}
+
+/** Character position just after the first `words` words (the whole text if it has fewer). */
+function offsetAfterWords(text: string, words: number): number {
+  if (words <= 0) return 0
+  const re = /\S+/g
+  let match: RegExpExecArray | null
+  let n = 0
+  while ((match = re.exec(text))) {
+    if (++n === words) return match.index + match[0].length
+  }
+  return text.length
 }
 
 /** After the last comma-like mark, if it isn't too near the start; else -1. */

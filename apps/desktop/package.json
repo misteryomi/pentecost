@@ -10,7 +10,8 @@
     "dev": "node scripts/build.mjs && electron .",
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "eval:speech": "tsx eval/speech.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

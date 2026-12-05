@@ -349,6 +349,7 @@ function sanitize(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.provider === 'string' && PROVIDERS.some((p) => p.id === patch.provider)) out.provider = patch.provider
   if (typeof patch.model === 'string') out.model = patch.model.slice(0, 200)
   if (typeof patch.ollamaUrl === 'string' && /^https?:\/\//.test(patch.ollamaUrl.trim())) out.ollamaUrl = patch.ollamaUrl.trim()
+  if (typeof patch.boostChurchWords === 'boolean') out.boostChurchWords = patch.boostChurchWords
   if (typeof patch.audioDevice === 'string') out.audioDevice = patch.audioDevice.slice(0, 300)
   if (Array.isArray(patch.keep)) out.keep = patch.keep.filter((k) => typeof k === 'string').map((k) => k.slice(0, 80)).slice(0, 100)
   return out
@@ -386,7 +387,7 @@ async function startListening(): Promise<AppState> {
   Object.assign(state.speech, { starting: true, error: null })
   pushState()
   try {
-    await speech.start(settings.value.source)
+    await speech.start(settings.value.source, settings.value.boostChurchWords ? settings.value.keep : null)
     state.speech.listening = true
   } catch (error) {
     state.speech.error = (error as Error).message
@@ -406,7 +407,7 @@ async function stopListening(): Promise<void> {
 
 function setupSpeech(): void {
   speechModel = new SpeechModel(join(app.getPath('userData'), 'models', 'nemotron-3.5-streaming'))
-  speech = new SpeechInput(join(__dirname, 'speech-worker.cjs'), speechModel)
+  speech = new SpeechInput(join(__dirname, 'speech-worker.cjs'), speechModel, join(app.getPath('userData'), 'hotwords.txt'))
   if (speechModel.isReady()) state.speech.model = 'ready'
   speech.on('partial', (text) => {
     if (text) pipeline.partial(text)

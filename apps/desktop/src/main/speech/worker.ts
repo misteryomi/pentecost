@@ -8,7 +8,7 @@
 import { StreamingRecognizer, int16ToFloat32, type ModelPaths } from './recognizer.ts'
 
 export type WorkerRequest =
-  | { type: 'start'; model: ModelPaths; language?: string; threads: number }
+  | { type: 'start'; model: ModelPaths; language?: string; threads: number; hotwordsFile?: string }
   | { type: 'audio'; pcm: Uint8Array }
   | { type: 'stop' }
 
@@ -33,7 +33,7 @@ port.on('message', ({ data }) => {
     if (data.type === 'start') {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const sherpa = require('sherpa-onnx-node')
-      recognizer = new StreamingRecognizer(sherpa, data.model, data.language, data.threads, send)
+      recognizer = new StreamingRecognizer(sherpa, data.model, data.language, data.threads, send, {}, data.hotwordsFile)
       send({ type: 'ready' })
     } else if (data.type === 'audio') {
       recognizer?.push(int16ToFloat32(data.pcm))
