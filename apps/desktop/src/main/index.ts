@@ -17,8 +17,9 @@ import { RECOMMENDED_OLLAMA_MODELS, listOllamaModels, pullOllamaModel } from './
 import { PROVIDERS, createTranslator, listModels, suggestModel } from './translation/providers.ts'
 import { FixtureTranslator, type Translator } from './translation/types.ts'
 
-// dist/main.cjs → apps/desktop/dist; the built phone app lives in apps/listener/dist.
-const LISTENER_DIST = process.env.PENTECOST_LISTENER_DIST ?? join(__dirname, '..', '..', 'listener', 'dist')
+// The phone page: inside the installed app's resources, or apps/listener/dist when run from source.
+const LISTENER_DIST =
+  process.env.PENTECOST_LISTENER_DIST ?? (app.isPackaged ? join(process.resourcesPath, 'listener') : join(__dirname, '..', '..', 'listener', 'dist'))
 
 let win: BrowserWindow | null = null
 let settings: SettingsStore
@@ -453,8 +454,40 @@ function createWindow(): void {
   win.on('closed', () => (win = null))
 }
 
+/**
+ * Self-test for installed builds: PENTECOST_SELFTEST_WAV=<16 kHz mono 16-bit WAV> runs it through the
+ * real speech process and prints what was heard, with no window. Exit code 0 only if speech came out.
+ */
+async function selfTest(wavPath: string): Promise<void> {
+  const { readFileSync, existsSync } = await import('node:fs')
+  const out = (line: string) => process.stdout.write(`${line}\n`)
+  try {
+    out(`listener page: ${existsSync(join(LISTENER_DIST, 'index.html')) ? 'found' : 'MISSING'} (${LISTENER_DIST})`)
+    if (!speechModel.isReady()) throw new Error('speech model not downloaded')
+    const heard: string[] = []
+    speech.on('final', (t) => heard.push(t))
+    await speech.start('en', ['Pastor Ade'])
+    const wav = readFileSync(wavPath)
+    const data = wav.subarray(wav.indexOf(Buffer.from('data')) + 8)
+    for (let i = 0; i < data.length; i += 3200) speech.push(new Uint8Array(data.subarray(i, i + 3200)))
+    await speech.stop()
+    for (const t of heard) out(`heard: ${t}`)
+    app.exit(heard.length ? 0 : 1)
+  } catch (error) {
+    out(`self-test failed: ${(error as Error).message}`)
+    app.exit(1)
+  }
+}
+
 app.whenReady().then(() => {
   settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  if (process.env.PENTECOST_SELFTEST_WAV) {
+    secrets = new SecretStore(join(app.getPath('userData'), 'secrets.json'))
+    rebuildTranslator()
+    setupSpeech()
+    void selfTest(process.env.PENTECOST_SELFTEST_WAV)
+    return
+  }
   secrets = new SecretStore(join(app.getPath('userData'), 'secrets.json'))
   rebuildTranslator()
   void refreshModels()

@@ -1,0 +1,52 @@
+# Installable builds: npm run dist -w @pentecost/desktop
+appId: org.churchamplify.pentecost
+productName: Pentecost
+# Program file name; the package name (@pentecost/desktop) isn't a valid file name.
+executableName: pentecost
+copyright: Copyright © 2026 Church Amplify. GPL-3.0-or-later.
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+  - "!dist/**/*.map"
+# The phone page is served by the relay built into the app.
+extraResources:
+  - from: ../listener/dist
+    to: listener
+# Native speech recognition code can't run from inside the app archive.
+asarUnpack:
+  - "**/node_modules/sherpa-onnx-*/**"
+  - "**/node_modules/sherpa-onnx-node/**"
+npmRebuild: false
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Pentecost listens to the sermon from your sound desk or microphone to turn it into text.
+    NSLocalNetworkUsageDescription: Pentecost shares live captions with phones on your church Wi-Fi.
+dmg:
+  title: Pentecost
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Pentecost
+linux:
+  category: AudioVideo
+  target:
+    - target: AppImage
+      arch: [x64]
