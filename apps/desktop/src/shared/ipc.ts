@@ -2,7 +2,7 @@ import type { Caption, LangCode, Language } from '@pentecost/protocol'
 
 export type DeliveryMode = 'local' | 'internet'
 
-export type ProviderId = 'demo' | 'anthropic' | 'openai' | 'google' | 'openrouter' | 'ollama'
+export type ProviderId = 'demo' | 'anthropic' | 'openai' | 'google' | 'openrouter' | 'ollama' | 'ollamacloud'
 
 export interface Settings {
   church: string
@@ -71,6 +71,16 @@ export interface AppState {
   /** The latest translation problem, cleared when translation works again. */
   translationError: string | null
   speech: SpeechState
+  /** Ollama on this computer. */
+  ollama: OllamaState
+}
+
+export interface OllamaState {
+  /** null until checked. */
+  running: boolean | null
+  recommended: Array<{ tag: string; size: string; note: string }>
+  pull: { model: string; done: number; total: number } | null
+  pullError: string | null
 }
 
 export type AppEvent = { type: 'state'; state: AppState } | { type: 'caption'; caption: Caption }
@@ -92,6 +102,9 @@ export interface Api {
   cancelSpeechModel(): Promise<AppState>
   startListening(): Promise<AppState>
   stopListening(): Promise<AppState>
+  /** Downloads a model into Ollama on this computer, then selects it. */
+  pullOllamaModel(model: string): Promise<AppState>
+  cancelOllamaPull(): Promise<AppState>
   /** 16 kHz mono 16-bit PCM from the microphone. */
   sendAudio(pcm: ArrayBuffer): void
   onEvent(listener: (event: AppEvent) => void): () => void
@@ -113,5 +126,7 @@ export const IPC = {
   startListening: 'pentecost:start-listening',
   stopListening: 'pentecost:stop-listening',
   audio: 'pentecost:audio',
+  pullOllamaModel: 'pentecost:pull-ollama-model',
+  cancelOllamaPull: 'pentecost:cancel-ollama-pull',
   event: 'pentecost:event',
 } as const

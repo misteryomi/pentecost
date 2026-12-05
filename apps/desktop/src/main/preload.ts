@@ -17,6 +17,8 @@ const api: Api = {
   startListening: () => ipcRenderer.invoke(IPC.startListening),
   stopListening: () => ipcRenderer.invoke(IPC.stopListening),
   sendAudio: (pcm) => ipcRenderer.send(IPC.audio, pcm),
+  pullOllamaModel: (model) => ipcRenderer.invoke(IPC.pullOllamaModel, model),
+  cancelOllamaPull: () => ipcRenderer.invoke(IPC.cancelOllamaPull),
   onEvent: (listener) => {
     const handler = (_e: Electron.IpcRendererEvent, event: AppEvent) => listener(event)
     ipcRenderer.on(IPC.event, handler)

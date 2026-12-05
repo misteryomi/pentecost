@@ -13,6 +13,7 @@ import { SecretStore } from './secrets.ts'
 import { SettingsStore } from './settings.ts'
 import { SpeechInput } from './speech/input.ts'
 import { SpeechModel, speechSupported } from './speech/model.ts'
+import { RECOMMENDED_OLLAMA_MODELS, listOllamaModels, pullOllamaModel } from './translation/ollama.ts'
 import { PROVIDERS, createTranslator, listModels, suggestModel } from './translation/providers.ts'
 import { FixtureTranslator, type Translator } from './translation/types.ts'
 
@@ -27,6 +28,7 @@ let localRelay: Relay | null = null
 let speechModel: SpeechModel
 let speech: SpeechInput
 let modelDownload: AbortController | null = null
+let ollamaPull: AbortController | null = null
 
 const demoTranslator = new FixtureTranslator(demoTranslationTable())
 let translator: Translator = demoTranslator
@@ -42,6 +44,7 @@ const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncryp
   models: [],
   translationError: null,
   speech: { supported: speechSupported(), model: 'missing', progress: null, starting: false, listening: false, error: null },
+  ollama: { running: null, recommended: RECOMMENDED_OLLAMA_MODELS.map((m) => ({ ...m })), pull: null, pullError: null },
 }
 
 const pipeline = new Pipeline({
@@ -95,6 +98,7 @@ async function refreshModels(): Promise<{ ok: boolean; error?: string }> {
   }
   try {
     const models = await listModels(s.provider, key, s.ollamaUrl)
+    if (s.provider === 'ollama') state.ollama.running = true
     if (settings.value.provider !== s.provider) return { ok: true } // changed meanwhile
     state.models = models
     if (!models.includes(settings.value.model)) {
@@ -106,9 +110,50 @@ async function refreshModels(): Promise<{ ok: boolean; error?: string }> {
     return { ok: true }
   } catch (error) {
     state.models = []
+    if (s.provider === 'ollama') state.ollama.running = false
     pushState()
     return { ok: false, error: (error as Error).message }
   }
+}
+
+/** Notices Ollama on this computer even before it is chosen, so the window can suggest it. */
+async function detectOllama(): Promise<void> {
+  if (settings.value.provider === 'ollama') return // refreshModels does it
+  try {
+    await listOllamaModels({ baseUrl: settings.value.ollamaUrl })
+    state.ollama.running = true
+  } catch {
+    state.ollama.running = false
+  }
+  pushState()
+}
+
+async function pullOllama(model: string): Promise<AppState> {
+  if (ollamaPull || !RECOMMENDED_OLLAMA_MODELS.some((m) => m.tag === model)) return snapshot()
+  ollamaPull = new AbortController()
+  state.ollama.pull = { model, done: 0, total: 0 }
+  state.ollama.pullError = null
+  pushState()
+  try {
+    let last = 0
+    await pullOllamaModel({ baseUrl: settings.value.ollamaUrl }, model, (done, total) => {
+      state.ollama.pull = { model, done, total }
+      if (Date.now() - last > 250) {
+        last = Date.now()
+        pushState()
+      }
+    }, ollamaPull.signal)
+    settings.update({ provider: 'ollama', model })
+    rebuildTranslator()
+    publisher?.updateSession(sessionInfo(settings.value))
+    await refreshModels()
+  } catch (error) {
+    if ((error as Error).name !== 'AbortError') state.ollama.pullError = (error as Error).message
+  } finally {
+    ollamaPull = null
+    state.ollama.pull = null
+  }
+  return pushState()
 }
 
 function snapshot(): AppState {
@@ -285,6 +330,11 @@ function registerIpc(): void {
     return pushState()
   })
   ipcMain.handle(IPC.refreshModels, () => refreshModels())
+  ipcMain.handle(IPC.pullOllamaModel, (_e, model: string) => pullOllama(String(model)))
+  ipcMain.handle(IPC.cancelOllamaPull, () => {
+    ollamaPull?.abort()
+    return snapshot()
+  })
 }
 
 /** Only accept known fields with the right types from the window. */
@@ -409,6 +459,7 @@ app.whenReady().then(() => {
   void refreshModels()
   setupSpeech()
   setupPermissions()
+  void detectOllama()
   registerIpc()
   createWindow()
   app.on('activate', () => {

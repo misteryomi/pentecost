@@ -93,3 +93,9 @@ a { color: var(--accent); }
 .progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .progress > div { height: 100%; background: var(--accent); }
 .primary.listening, .secondary.listening { background: #2a1416; color: var(--live); border-color: #5a2a2d; }
+.guide { margin: 0; padding-left: 20px; color: var(--soft); line-height: 1.6; }
+.model-choice { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.model-choice div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.model-choice strong { font-size: 13px; }
+.model-choice span { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.model-choice button { flex: none; }

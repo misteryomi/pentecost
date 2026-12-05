@@ -64,3 +64,37 @@ export function parseTranslations(raw: string, targets: LangCode[]): Translation
   }
   return out
 }
+
+/**
+ * For models that take no system prompt or can't be held to a JSON schema (Gemma on the
+ * Gemini API, Ollama's cloud models): the instructions and the answer format go in the message.
+ */
+export function plainMessage(req: TranslationRequest): string {
+  const example = Object.fromEntries(req.targets.map((code) => [code, '…']))
+  return `${SYSTEM_PROMPT}
+
+Answer with only a JSON object, with no other text, in exactly this shape: ${JSON.stringify(example)}
+
+${userMessage(req)}`
+}
+
+/** English names, which translation-only models expect in their prompt. */
+const ENGLISH_NAMES: Record<LangCode, string> = {
+  en: 'English', ar: 'Arabic', pl: 'Polish', ro: 'Romanian', pt: 'Portuguese', es: 'Spanish', fr: 'French',
+  yo: 'Yoruba', uk: 'Ukrainian', fa: 'Persian', it: 'Italian', zh: 'Chinese',
+}
+/** Codes as TranslateGemma lists them. */
+const TRANSLATEGEMMA_CODES: Record<LangCode, string> = { zh: 'zh-Hans' }
+
+/** TranslateGemma's own format: one target language per request, a single user message. */
+export function translateGemmaPrompt(text: string, source: LangCode, target: LangCode): string {
+  const src = ENGLISH_NAMES[source] ?? source
+  const tgt = ENGLISH_NAMES[target] ?? target
+  const sc = TRANSLATEGEMMA_CODES[source] ?? source
+  const tc = TRANSLATEGEMMA_CODES[target] ?? target
+  return (
+    `You are a professional ${src} (${sc}) to ${tgt} (${tc}) translator. Your goal is to accurately convey the meaning and nuances of the original ${src} text while adhering to ${tgt} grammar, vocabulary, and cultural sensitivities.\n` +
+    `Produce only the ${tgt} translation, without any additional explanations or commentary. Please translate the following ${src} text into ${tgt}:\n\n\n` +
+    text
+  )
+}

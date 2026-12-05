@@ -34,6 +34,7 @@ const els = {
   saveKey: $<HTMLButtonElement>('save-key'),
   keyStatus: $('key-status'),
   ollamaRow: $('ollama-row'),
+  ollamaHelp: $('ollama-help'),
   ollamaUrl: $<HTMLInputElement>('ollama-url'),
   modelRow: $('model-row'),
   model: $<HTMLSelectElement>('model'),
@@ -129,9 +130,11 @@ function renderTranslation(next: AppState): void {
   const s = next.settings
   const info = next.providers.find((p) => p.id === s.provider)
 
-  if (els.provider.options.length !== next.providers.length) {
-    els.provider.replaceChildren(...next.providers.map((p) => el('option', { value: p.id }, p.name)))
-  }
+  els.provider.replaceChildren(
+    ...next.providers.map((p) =>
+      el('option', { value: p.id }, p.id === 'ollama' && next.ollama.running ? `${p.name} · found` : p.name),
+    ),
+  )
   els.provider.value = s.provider
   els.providerNote.textContent = info?.note ?? ''
   els.languagesHint.textContent = s.provider === 'demo' ? 'The demo only has translations for these languages. Connect an AI provider for more.' : ''
@@ -151,8 +154,9 @@ function renderTranslation(next: AppState): void {
     }
   }
 
-  els.ollamaRow.hidden = s.provider !== 'ollama'
+  els.ollamaRow.hidden = s.provider !== 'ollama' || next.ollama.running !== false
   if (document.activeElement !== els.ollamaUrl) els.ollamaUrl.value = s.ollamaUrl
+  renderOllamaHelp(next)
 
   const showModels = s.provider !== 'demo' && (next.models.length > 0 || !!s.model)
   els.modelRow.hidden = !showModels
@@ -163,6 +167,54 @@ function renderTranslation(next: AppState): void {
   els.translationError.hidden = !next.translationError
   els.translationError.textContent = next.translationError ?? ''
   if (document.activeElement !== els.keep) els.keep.value = s.keep.join(', ')
+}
+
+function renderOllamaHelp(next: AppState): void {
+  const o = next.ollama
+  els.ollamaHelp.hidden = next.settings.provider !== 'ollama'
+  if (els.ollamaHelp.hidden) return
+
+  if (o.running === false) {
+    const download = el('a', { href: 'https://ollama.com/download', target: '_blank', rel: 'noreferrer' }, 'ollama.com/download')
+    const check = el('button', { type: 'button', className: 'secondary' }, 'Check again')
+    check.onclick = () => api.refreshModels()
+    els.ollamaHelp.replaceChildren(
+      el('p', { className: 'hint' }, 'Ollama isn’t running on this computer yet. It’s free:'),
+      el('ol', { className: 'guide' },
+        el('li', {}, 'Download it from ', download, ' (Windows or Mac) and install it.'),
+        el('li', {}, 'Open Ollama. It runs quietly in the background.'),
+        el('li', {}, 'Come back here and click Check again.'),
+      ),
+      check,
+    )
+    return
+  }
+  if (o.running === null) {
+    els.ollamaHelp.replaceChildren(el('p', { className: 'hint' }, 'Looking for Ollama on this computer…'))
+    return
+  }
+
+  const rows: HTMLElement[] = []
+  if (o.pull) {
+    const pct = o.pull.total ? Math.round((o.pull.done / o.pull.total) * 100) : 0
+    const bar = el('div', { className: 'progress' }, el('div'))
+    ;(bar.firstElementChild as HTMLElement).style.width = `${pct}%`
+    const cancel = el('button', { type: 'button', className: 'linkish' }, 'Cancel')
+    cancel.onclick = () => api.cancelOllamaPull()
+    rows.push(bar, el('p', { className: 'hint' }, `Downloading ${o.pull.model}… ${o.pull.total ? `${mb(o.pull.done)} of ${mb(o.pull.total)}` : 'starting'} · `, cancel))
+  }
+  const missing = o.recommended.filter((m) => m.tag !== o.pull?.model && !next.models.includes(m.tag))
+  if (missing.length) {
+    rows.push(el('p', { className: 'hint' }, next.models.length ? 'Other models you can add:' : 'Ollama is running. Download a model to translate with:'))
+    for (const m of missing) {
+      const button = el('button', { type: 'button', className: 'secondary' }, 'Download')
+      button.disabled = Boolean(o.pull)
+      button.onclick = () => api.pullOllamaModel(m.tag)
+      rows.push(el('div', { className: 'model-choice' }, el('div', {}, el('strong', {}, `${m.tag} · ${m.size}`), el('span', {}, m.note)), button))
+    }
+  }
+  if (o.pullError) rows.push(el('p', { className: 'error-text' }, o.pullError))
+  els.ollamaHelp.replaceChildren(...rows)
 }
 
 // ---- sound in

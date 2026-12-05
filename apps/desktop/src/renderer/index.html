@@ -51,15 +51,16 @@
           </div>
           <p id="key-status" class="hint"></p>
         </div>
-        <div id="ollama-row" class="stack" hidden>
-          <label for="ollama-url">Ollama address</label>
-          <input id="ollama-url" type="url" autocomplete="off" />
-        </div>
+        <div id="ollama-help" class="stack" hidden></div>
         <div id="model-row" class="stack" hidden>
           <label for="model">Model</label>
           <select id="model"></select>
         </div>
         <p id="translation-error" class="error-text" role="alert" hidden></p>
+        <div id="ollama-row" class="stack" hidden>
+          <label for="ollama-url">Ollama address</label>
+          <input id="ollama-url" type="url" autocomplete="off" />
+        </div>
         <label for="keep">Keep these words as they are</label>
         <input id="keep" type="text" autocomplete="off" placeholder="Pastor Adé, Grace Chapel, Selah" />
         <p class="hint">Names of people, the church and ministries, separated by commas.</p>

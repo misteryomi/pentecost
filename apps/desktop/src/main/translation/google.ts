@@ -1,8 +1,12 @@
 import { ApiError, GoogleGenAI } from '@google/genai'
-import { SYSTEM_PROMPT, outputSchema, parseTranslations, userMessage } from './prompt.ts'
+import { SYSTEM_PROMPT, outputSchema, parseTranslations, plainMessage, userMessage } from './prompt.ts'
 import { TranslationError, type TranslationRequest, type Translations, type Translator } from './types.ts'
 
-/** Google Gemini, with the church's own API key. */
+/**
+ * Google's models with the church's own AI Studio key: Gemini, and the open Gemma models,
+ * which the free tier allows far more requests for. Gemma takes no system instruction or
+ * JSON schema, so its instructions go in the message.
+ */
 export class GoogleTranslator implements Translator {
   readonly id = 'google'
   readonly targets = 'any' as const
@@ -17,15 +21,18 @@ export class GoogleTranslator implements Translator {
 
   async translate(req: TranslationRequest): Promise<Translations> {
     try {
+      const gemma = isGemma(this.model)
       const response = await this.ai.models.generateContent({
         model: this.model,
-        contents: userMessage(req),
-        config: {
-          systemInstruction: SYSTEM_PROMPT,
-          responseMimeType: 'application/json',
-          responseJsonSchema: outputSchema(req.targets),
-          httpOptions: { timeout: 30_000 },
-        },
+        contents: gemma ? plainMessage(req) : userMessage(req),
+        config: gemma
+          ? { httpOptions: { timeout: 30_000 } }
+          : {
+              systemInstruction: SYSTEM_PROMPT,
+              responseMimeType: 'application/json',
+              responseJsonSchema: outputSchema(req.targets),
+              httpOptions: { timeout: 30_000 },
+            },
       })
       const text = response.text
       if (!text) {
@@ -45,7 +52,7 @@ export async function listGoogleModels(apiKey: string): Promise<string[]> {
     const ids: string[] = []
     const pager = await ai.models.list({ config: { pageSize: 100 } })
     for await (const model of pager) {
-      if (model.name && model.supportedActions?.includes('generateContent') && /gemini/.test(model.name)) {
+      if (model.name && model.supportedActions?.includes('generateContent') && /gemini|gemma/.test(model.name) && !/(embedding|image|tts|audio|live|robotics)/.test(model.name)) {
         ids.push(model.name.replace(/^models\//, ''))
       }
     }
@@ -53,6 +60,10 @@ export async function listGoogleModels(apiKey: string): Promise<string[]> {
   } catch (error) {
     throw toTranslationError(error)
   }
+}
+
+export function isGemma(model: string): boolean {
+  return /^(models\/)?gemma/i.test(model)
 }
 
 function toTranslationError(error: unknown): TranslationError {
