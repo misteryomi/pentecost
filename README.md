@@ -18,7 +18,11 @@ Since v0.2:
 
 Not yet: spoken audio for listeners (v0.3), Bible verse lookup for live speech, and the per-language audio streams.
 
-## Try it
+## Install
+
+Installers for Mac (Apple silicon), Windows and Linux are built by GitHub Actions; see [docs/releasing.md](docs/releasing.md). They are unsigned during the pilot, so the operating system will ask for confirmation the first time.
+
+## Try it from source
 
 Requires Node 20.19 or newer.
 
