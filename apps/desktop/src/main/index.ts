@@ -1,28 +1,39 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, session, shell, systemPreferences } from 'electron'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
 import { LANGUAGES, type Caption, type SessionInfo } from '@pentecost/protocol'
 import { startRelay, type Relay } from '@pentecost/relay/server'
-import { IPC, type AppEvent, type AppState, type Settings } from '../shared/ipc.ts'
-import { DEMO_LANGUAGES, demoTranslationTable } from './demo-sermon.ts'
+import { IPC, type AppEvent, type AppState, type ProviderId, type Settings } from '../shared/ipc.ts'
+import { demoTranslationTable } from './demo-sermon.ts'
 import { DemoSpeaker } from './demo-speaker.ts'
 import { Pipeline } from './pipeline.ts'
 import { RelayPublisher } from './publisher.ts'
+import { SecretStore } from './secrets.ts'
 import { SettingsStore } from './settings.ts'
-import { FixtureTranslator } from './translator.ts'
+import { SpeechInput } from './speech/input.ts'
+import { SpeechModel, speechSupported } from './speech/model.ts'
+import { RECOMMENDED_OLLAMA_MODELS, listOllamaModels, pullOllamaModel } from './translation/ollama.ts'
+import { PROVIDERS, createTranslator, listModels, suggestModel } from './translation/providers.ts'
+import { FixtureTranslator, type Translator } from './translation/types.ts'
 
 // dist/main.cjs → apps/desktop/dist; the built phone app lives in apps/listener/dist.
 const LISTENER_DIST = process.env.PENTECOST_LISTENER_DIST ?? join(__dirname, '..', '..', 'listener', 'dist')
 
 let win: BrowserWindow | null = null
 let settings: SettingsStore
+let secrets: SecretStore
 let publisher: RelayPublisher | null = null
 let localRelay: Relay | null = null
+let speechModel: SpeechModel
+let speech: SpeechInput
+let modelDownload: AbortController | null = null
+let ollamaPull: AbortController | null = null
 
-const translator = new FixtureTranslator(demoTranslationTable())
+const demoTranslator = new FixtureTranslator(demoTranslationTable())
+let translator: Translator = demoTranslator
 
-const state: Omit<AppState, 'settings' | 'available'> = {
+const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncrypted'> = {
   sessionOn: false,
   relay: 'off',
   joinUrl: null,
@@ -30,26 +41,129 @@ const state: Omit<AppState, 'settings' | 'available'> = {
   demo: false,
   listeners: {},
   totalListeners: 0,
+  models: [],
+  translationError: null,
+  speech: { supported: speechSupported(), model: 'missing', progress: null, starting: false, listening: false, error: null },
+  ollama: { running: null, recommended: RECOMMENDED_OLLAMA_MODELS.map((m) => ({ ...m })), pull: null, pullError: null },
 }
 
 const pipeline = new Pipeline({
-  translator,
+  translator: () => translator,
   source: () => settings.value.source,
-  targets: () => settings.value.languages.filter((l) => translator.targets.includes(l)),
+  targets: () => offeredLanguages(settings.value),
+  keep: () => settings.value.keep,
   publish: (caption: Caption) => {
     publisher?.publish(caption)
     emit({ type: 'caption', caption })
   },
-  onError: (error, lang) => console.warn(`translation into ${lang} failed:`, error.message),
+  onTranslationResult: (error) => {
+    const message = error ? error.message : null
+    if (message) console.warn('translation:', message)
+    if (message !== state.translationError) {
+      state.translationError = message
+      pushState()
+    }
+  },
 })
 const demo = new DemoSpeaker(pipeline)
+
+/** Languages the current translator can produce (never the language being preached). */
+function availableLanguages(source: string): string[] {
+  const codes = translator.targets === 'any' ? Object.keys(LANGUAGES) : translator.targets
+  return codes.filter((code) => code !== source && code in LANGUAGES)
+}
+
+/** The chosen languages the current translator can actually serve. */
+function offeredLanguages(s: Settings): string[] {
+  const available = availableLanguages(s.source)
+  return s.languages.filter((code) => available.includes(code))
+}
+
+/** Uses the chosen provider when it is ready; otherwise the demo translations. */
+function rebuildTranslator(): void {
+  const s = settings.value
+  const key = PROVIDERS.find((p) => p.id === s.provider)?.needsKey ? secrets.get(s.provider) : null
+  translator = createTranslator(s.provider, s.model, key, s.ollamaUrl) ?? demoTranslator
+  state.translationError = null
+}
+
+async function refreshModels(): Promise<{ ok: boolean; error?: string }> {
+  const s = settings.value
+  const info = PROVIDERS.find((p) => p.id === s.provider)
+  const key = info?.needsKey ? secrets.get(s.provider) : null
+  if (s.provider === 'demo' || (info?.needsKey && !key)) {
+    state.models = []
+    pushState()
+    return { ok: true }
+  }
+  try {
+    const models = await listModels(s.provider, key, s.ollamaUrl)
+    if (s.provider === 'ollama') state.ollama.running = true
+    if (settings.value.provider !== s.provider) return { ok: true } // changed meanwhile
+    state.models = models
+    if (!models.includes(settings.value.model)) {
+      settings.update({ model: suggestModel(s.provider, models) })
+      rebuildTranslator()
+      publisher?.updateSession(sessionInfo(settings.value))
+    }
+    pushState()
+    return { ok: true }
+  } catch (error) {
+    state.models = []
+    if (s.provider === 'ollama') state.ollama.running = false
+    pushState()
+    return { ok: false, error: (error as Error).message }
+  }
+}
+
+/** Notices Ollama on this computer even before it is chosen, so the window can suggest it. */
+async function detectOllama(): Promise<void> {
+  if (settings.value.provider === 'ollama') return // refreshModels does it
+  try {
+    await listOllamaModels({ baseUrl: settings.value.ollamaUrl })
+    state.ollama.running = true
+  } catch {
+    state.ollama.running = false
+  }
+  pushState()
+}
+
+async function pullOllama(model: string): Promise<AppState> {
+  if (ollamaPull || !RECOMMENDED_OLLAMA_MODELS.some((m) => m.tag === model)) return snapshot()
+  ollamaPull = new AbortController()
+  state.ollama.pull = { model, done: 0, total: 0 }
+  state.ollama.pullError = null
+  pushState()
+  try {
+    let last = 0
+    await pullOllamaModel({ baseUrl: settings.value.ollamaUrl }, model, (done, total) => {
+      state.ollama.pull = { model, done, total }
+      if (Date.now() - last > 250) {
+        last = Date.now()
+        pushState()
+      }
+    }, ollamaPull.signal)
+    settings.update({ provider: 'ollama', model })
+    rebuildTranslator()
+    publisher?.updateSession(sessionInfo(settings.value))
+    await refreshModels()
+  } catch (error) {
+    if ((error as Error).name !== 'AbortError') state.ollama.pullError = (error as Error).message
+  } finally {
+    ollamaPull = null
+    state.ollama.pull = null
+  }
+  return pushState()
+}
 
 function snapshot(): AppState {
   return {
     ...state,
     demo: demo.running,
     settings: settings.value,
-    available: DEMO_LANGUAGES.filter((code) => translator.targets.includes(code)).map((code) => LANGUAGES[code]!),
+    available: availableLanguages(settings.value.source).map((code) => LANGUAGES[code]!),
+    providers: PROVIDERS.map((p) => ({ ...p, hasKey: p.needsKey ? secrets.has(p.id) : true })),
+    keysEncrypted: secrets.encrypted,
   }
 }
 
@@ -69,7 +183,7 @@ function sessionInfo(s: Settings): SessionInfo {
     church: s.church,
     title: s.title,
     source,
-    languages: s.languages.map((code) => LANGUAGES[code] ?? { code, name: code, dir: 'ltr' as const }),
+    languages: offeredLanguages(s).map((code) => LANGUAGES[code]!),
   }
 }
 
@@ -136,6 +250,7 @@ async function startSession(): Promise<AppState> {
 
 async function stopSession(): Promise<AppState> {
   demo.stop()
+  await stopListening()
   publisher?.stop()
   publisher?.removeAllListeners()
   publisher = null
@@ -150,6 +265,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateSettings, (_e, patch: Partial<Settings>) => {
     const before = settings.value
     const next = settings.update(sanitize(patch))
+    const translatorChanged = before.provider !== next.provider || before.model !== next.model || before.ollamaUrl !== next.ollamaUrl
+    if (translatorChanged) rebuildTranslator()
+    if (before.provider !== next.provider || before.ollamaUrl !== next.ollamaUrl) void refreshModels()
     if (state.sessionOn) {
       const deliveryChanged = before.mode !== next.mode || before.relayUrl !== next.relayUrl || before.localPort !== next.localPort
       if (deliveryChanged) return stopSession().then(startSession)
@@ -159,16 +277,63 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.startSession, () => startSession())
   ipcMain.handle(IPC.stopSession, () => stopSession())
-  ipcMain.handle(IPC.setDemo, (_e, on: boolean) => {
-    if (on && state.sessionOn) demo.start()
-    else demo.stop()
+  ipcMain.handle(IPC.setDemo, async (_e, on: boolean) => {
+    if (on && state.sessionOn) {
+      await stopListening() // one source at a time
+      demo.start()
+    } else demo.stop()
     return pushState()
+  })
+  ipcMain.handle(IPC.downloadSpeechModel, () => downloadSpeechModel())
+  ipcMain.handle(IPC.cancelSpeechModel, () => {
+    modelDownload?.abort()
+    return snapshot()
+  })
+  ipcMain.handle(IPC.startListening, () => startListening())
+  ipcMain.handle(IPC.stopListening, async () => {
+    await stopListening()
+    return pushState()
+  })
+  ipcMain.on(IPC.audio, (_e, pcm: ArrayBuffer) => {
+    if (pcm instanceof ArrayBuffer || ArrayBuffer.isView(pcm)) speech.push(new Uint8Array(pcm as ArrayBuffer))
   })
   ipcMain.handle(IPC.openJoinUrl, () => {
     if (state.joinUrl) void shell.openExternal(state.joinUrl)
   })
   ipcMain.handle(IPC.copyJoinUrl, () => {
     if (state.joinUrl) clipboard.writeText(state.joinUrl)
+  })
+  ipcMain.handle(IPC.saveKey, async (_e, provider: ProviderId, key: string) => {
+    const info = PROVIDERS.find((p) => p.id === provider)
+    if (!info?.needsKey || typeof key !== 'string' || !key.trim()) return { ok: false, error: 'Enter a key.' }
+    const trimmed = key.trim()
+    try {
+      // Listing models checks the key with the provider before anything is stored.
+      await listModels(provider, trimmed, settings.value.ollamaUrl)
+    } catch (error) {
+      return { ok: false, error: (error as Error).message }
+    }
+    secrets.set(provider, trimmed)
+    if (settings.value.provider === provider) {
+      rebuildTranslator()
+      await refreshModels()
+    }
+    pushState()
+    return { ok: true }
+  })
+  ipcMain.handle(IPC.removeKey, (_e, provider: ProviderId) => {
+    if (PROVIDERS.some((p) => p.id === provider)) secrets.delete(provider)
+    if (settings.value.provider === provider) {
+      rebuildTranslator()
+      state.models = []
+    }
+    return pushState()
+  })
+  ipcMain.handle(IPC.refreshModels, () => refreshModels())
+  ipcMain.handle(IPC.pullOllamaModel, (_e, model: string) => pullOllama(String(model)))
+  ipcMain.handle(IPC.cancelOllamaPull, () => {
+    ollamaPull?.abort()
+    return snapshot()
   })
 }
 
@@ -181,7 +346,86 @@ function sanitize(patch: Partial<Settings>): Partial<Settings> {
   if (patch.mode === 'local' || patch.mode === 'internet') out.mode = patch.mode
   if (typeof patch.relayUrl === 'string') out.relayUrl = patch.relayUrl.trim()
   if (typeof patch.localPort === 'number') out.localPort = patch.localPort
+  if (typeof patch.provider === 'string' && PROVIDERS.some((p) => p.id === patch.provider)) out.provider = patch.provider
+  if (typeof patch.model === 'string') out.model = patch.model.slice(0, 200)
+  if (typeof patch.ollamaUrl === 'string' && /^https?:\/\//.test(patch.ollamaUrl.trim())) out.ollamaUrl = patch.ollamaUrl.trim()
+  if (typeof patch.audioDevice === 'string') out.audioDevice = patch.audioDevice.slice(0, 300)
+  if (Array.isArray(patch.keep)) out.keep = patch.keep.filter((k) => typeof k === 'string').map((k) => k.slice(0, 80)).slice(0, 100)
   return out
+}
+
+// ---- speech
+
+async function downloadSpeechModel(): Promise<AppState> {
+  if (modelDownload || speechModel.isReady() || !state.speech.supported) return snapshot()
+  modelDownload = new AbortController()
+  Object.assign(state.speech, { model: 'downloading', progress: { done: 0, total: 1 }, error: null })
+  pushState()
+  try {
+    await speechModel.download((progress) => {
+      state.speech.progress = progress
+      pushState()
+    }, modelDownload.signal)
+    Object.assign(state.speech, { model: 'ready', progress: null })
+  } catch (error) {
+    const aborted = (error as Error).name === 'AbortError'
+    Object.assign(state.speech, { model: 'missing', progress: null, error: aborted ? null : `Download failed: ${(error as Error).message}` })
+  } finally {
+    modelDownload = null
+  }
+  return pushState()
+}
+
+async function startListening(): Promise<AppState> {
+  if (!state.sessionOn || speech.listening || state.speech.starting || state.speech.model !== 'ready') return snapshot()
+  demo.stop()
+  if (process.platform === 'darwin' && !(await systemPreferences.askForMediaAccess('microphone'))) {
+    state.speech.error = 'Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone.'
+    return pushState()
+  }
+  Object.assign(state.speech, { starting: true, error: null })
+  pushState()
+  try {
+    await speech.start(settings.value.source)
+    state.speech.listening = true
+  } catch (error) {
+    state.speech.error = (error as Error).message
+  } finally {
+    state.speech.starting = false
+  }
+  // The window starts the microphone when it sees listening = true.
+  return pushState()
+}
+
+async function stopListening(): Promise<void> {
+  if (!state.speech.listening && !speech.listening) return
+  state.speech.listening = false
+  pushState() // the window stops the microphone first
+  await speech.stop()
+}
+
+function setupSpeech(): void {
+  speechModel = new SpeechModel(join(app.getPath('userData'), 'models', 'nemotron-3.5-streaming'))
+  speech = new SpeechInput(join(__dirname, 'speech-worker.cjs'), speechModel)
+  if (speechModel.isReady()) state.speech.model = 'ready'
+  speech.on('partial', (text) => {
+    if (text) pipeline.partial(text)
+  })
+  speech.on('final', (text) => void pipeline.final(text))
+  speech.on('failed', (message) => {
+    Object.assign(state.speech, { listening: false, error: message })
+    pushState()
+  })
+}
+
+/** Only this app's own page may use the microphone. */
+function setupPermissions(): void {
+  const ours = (url: string) => url.startsWith('file://')
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const audioOnly = permission === 'media' && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === 'audio')
+    callback(Boolean(audioOnly && ours(webContents.getURL())))
+  })
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permission === 'media' && ours(origin))
 }
 
 function createWindow(): void {
@@ -210,6 +454,12 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  secrets = new SecretStore(join(app.getPath('userData'), 'secrets.json'))
+  rebuildTranslator()
+  void refreshModels()
+  setupSpeech()
+  setupPermissions()
+  void detectOllama()
   registerIpc()
   createWindow()
   app.on('activate', () => {
