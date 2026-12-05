@@ -1,6 +1,8 @@
 # Installable builds: npm run dist -w @pentecost/desktop
 appId: org.churchamplify.pentecost
 productName: Pentecost
+# Program file name; the package name (@pentecost/desktop) isn't a valid file name.
+executableName: pentecost
 copyright: Copyright © 2026 Church Amplify. GPL-3.0-or-later.
 directories:
   output: release
