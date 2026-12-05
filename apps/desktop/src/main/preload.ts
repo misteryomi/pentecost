@@ -1,0 +1,19 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC, type Api, type AppEvent } from '../shared/ipc.ts'
+
+const api: Api = {
+  getState: () => ipcRenderer.invoke(IPC.getState),
+  updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch),
+  startSession: () => ipcRenderer.invoke(IPC.startSession),
+  stopSession: () => ipcRenderer.invoke(IPC.stopSession),
+  setDemo: (on) => ipcRenderer.invoke(IPC.setDemo, on),
+  openJoinUrl: () => ipcRenderer.invoke(IPC.openJoinUrl),
+  copyJoinUrl: () => ipcRenderer.invoke(IPC.copyJoinUrl),
+  onEvent: (listener) => {
+    const handler = (_e: Electron.IpcRendererEvent, event: AppEvent) => listener(event)
+    ipcRenderer.on(IPC.event, handler)
+    return () => ipcRenderer.removeListener(IPC.event, handler)
+  },
+}
+
+contextBridge.exposeInMainWorld('pentecost', api)

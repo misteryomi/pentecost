@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Start a translation session</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Noto+Sans+Arabic:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1115}
+button,select,input{font:inherit}
+button{cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1100px; height: 860px; box-sizing: border-box; background: #0F1115; color: #E8EAED; font-family: Inter, 'Noto Sans Arabic', system-ui, sans-serif; font-size: 13px; padding: 24px 28px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px">
+<h1 style="margin: 0; font-size: 22px">Start a session</h1>
+<span style="color: #9AA0AA">Saved as “Sunday Service”. Next week is one click.</span>
+</div>
+
+<div style="display: flex; gap: 18px">
+<section style="flex: 1; padding: 18px; border-radius: 12px; background: #171A21; border: 1px solid #262A33; display: flex; flex-direction: column; gap: 8px">
+<label for="mic" style="font-weight: 600">Sound in</label>
+<select id="mic" style="height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #333844; background: #0F1115; color: #E8EAED"><option>Sound desk · USB input 2</option><option>Laptop microphone</option></select>
+<div style="height: 8px; border-radius: 4px; background: #262A33; overflow: hidden"><div style="width: 62%; height: 100%; background: #7EE2B8"></div></div>
+<label for="src" style="font-weight: 600; margin-top: 6px">Preacher speaks</label>
+<select id="src" style="height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #333844; background: #0F1115; color: #E8EAED"><option>English</option><option>Yorùbá</option><option>Arabic</option><option>Detect automatically</option></select>
+<label for="gl" style="font-weight: 600; margin-top: 6px">Words to keep as they are</label>
+<input id="gl" value="Pastor Adé, [Church name], Selah" style="height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid #333844; background: #0F1115; color: #E8EAED">
+<span style="color: #9AA0AA; line-height: 1.45">Names and church words. You can also fix a translation once and it stays fixed.</span>
+<span style="font-weight: 600; margin-top: 6px">Phones connect through</span>
+<div role="group" aria-label="Phones connect through" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{nets}}" as="n" hint-placeholder-count="2">
+<button type="button" onClick="{{n.pick}}" aria-pressed="{{n.on}}" style="text-align: left; padding: 10px 12px; border-radius: 10px; border: 2px solid {{n.ring}}; background: #0F1115; color: #E8EAED; display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 700">{{n.title}}</span><span style="color: #9AA0AA; font-size: 12px; line-height: 1.4">{{n.desc}}</span></button>
+</sc-for>
+</div>
+</section>
+
+<section style="flex: 1.3; padding: 18px; border-radius: 12px; background: #171A21; border: 1px solid #262A33; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 13px">Offer these languages</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{langs}}" as="g" hint-placeholder-count="10">
+<button type="button" onClick="{{g.toggle}}" aria-pressed="{{g.on}}" style="height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid {{g.border}}; background: {{g.bg}}; color: {{g.color}}; font-weight: 600">{{g.name}}</button>
+</sc-for>
+</div>
+<span style="color: #9AA0AA">{{langCount}} selected · 100+ available with an AI key</span>
+</section>
+</div>
+
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 13px">Translation engine</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{engines}}" as="e" hint-placeholder-count="2">
+<button type="button" onClick="{{e.pick}}" aria-pressed="{{e.on}}" style="text-align: left; padding: 16px; border-radius: 12px; border: 2px solid {{e.ring}}; background: #171A21; color: #E8EAED; display: flex; flex-direction: column; gap: 6px">
+<span style="display: flex; justify-content: space-between; width: 100%"><span style="font-weight: 700; font-size: 15px">{{e.title}}</span><span style="color: {{e.tagColor}}; font-weight: 700">{{e.tag}}</span></span>
+<span style="color: #C9CDD4; line-height: 1.5">{{e.desc}}</span>
+<span style="color: #9AA0AA; font-size: 12px">{{e.foot}}</span>
+</button>
+</sc-for>
+</div>
+</section>
+
+<div style="display: flex; gap: 10px; justify-content: flex-end; align-items: center; margin-top: auto">
+<span style="color: #9AA0AA; margin-right: auto">Nothing is recorded or stored after the service unless you turn on transcripts.</span>
+<button type="button" style="height: 48px; padding: 0 18px; border-radius: 10px; border: 1px solid #333844; background: #1B1F27; color: #E8EAED">Test for 30 seconds</button>
+<button type="button" style="height: 48px; padding: 0 22px; border-radius: 10px; border: 0; background: #F2B544; color: #1A1406; font-weight: 700">Start session</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":860}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { on: { 0: true, 1: true, 2: true, 3: true, 4: true, 5: true }, engine: 1, net: 0 }; }
+  renderVals() {
+    const names = ['العربية', 'Polski', 'Română', 'Português', 'Español', 'Yorùbá', 'Français', 'Українська', 'فارسی', 'Italiano', '中文', 'ትግርኛ'];
+    const on = this.state.on;
+    const engines = [
+      { title: 'Free · on this computer', tag: 'NO KEY', tagColor: '#7EE2B8',
+        desc: 'Speech and translation both run on this computer. Works offline. Fewer languages, and it needs a reasonably recent computer.',
+        foot: 'One-time model download' },
+      { title: 'Your AI key', tag: 'BEST QUALITY', tagColor: '#F2B544',
+        desc: 'Speech is still heard on this computer. Text is translated by OpenAI, Claude, Gemini or OpenRouter using your church’s key.',
+        foot: 'About [$ per hour]. Each sentence is translated once per language, however many people listen.' }
+    ];
+    return {
+      langs: names.map((name, i) => ({ name, on: !!on[i],
+        bg: on[i] ? '#2A2414' : 'transparent', border: on[i] ? '#F2B544' : '#333844', color: on[i] ? '#F2B544' : '#C9CDD4',
+        toggle: () => this.setState({ on: { ...on, [i]: !on[i] } }) })),
+      nets: [
+        { title: 'The internet', desc: 'Works on Wi-Fi or mobile data. Easiest.' },
+        { title: 'Church Wi-Fi only', desc: 'Served by this laptop. Free and private.' }
+      ].map((n, i) => ({ ...n, on: i === this.state.net, ring: i === this.state.net ? '#F2B544' : '#262A33', pick: () => this.setState({ net: i }) })),
+      langCount: Object.values(on).filter(Boolean).length,
+      engines: engines.map((e, i) => ({ ...e, on: i === this.state.engine, ring: i === this.state.engine ? '#F2B544' : '#262A33', pick: () => this.setState({ engine: i }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

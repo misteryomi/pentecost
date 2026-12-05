@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Translation operator console</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Noto+Sans+Arabic:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1115}
+a{color:#F2B544}a:hover{color:#FFD27A}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 960px; background: #0F1115; color: #E8EAED; font-family: Inter, 'Noto Sans Arabic', system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #262A33; background: #13161C">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3c2 3 4 5 4 8a4 4 0 0 1-8 0c0-3 2-5 4-8zM5 21h14"></path></svg>
+<h1 style="margin: 0; font-size: 15px; font-weight: 700">Pentecost</h1>
+<span style="color: #9AA0AA">Sunday Service · spoken in English</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: {{statusBg}}; color: {{statusColor}}; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{statusColor}}"></span>{{statusText}}</span>
+<span style="color: #9AA0AA">Captions about 2 s behind the speaker</span>
+<div style="flex: 1"></div>
+<button type="button" onClick="{{togglePause}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #333844; background: #1B1F27; color: #E8EAED">{{pauseLabel}}</button>
+<button type="button" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: #3A1D1F; color: #FF8A8C; font-weight: 600">End session</button>
+</header>
+
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+
+<section aria-label="Original transcript" style="flex: 1 1 360px; min-width: 0; padding: 18px; border-right: 1px solid #262A33; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #9AA0AA">Original · English</h2><span style="font-size: 12px; color: #9AA0AA">Mic: sound desk, input 2</span></div>
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="5">
+<div style="display: flex; gap: 12px">
+<span style="color: #6F7682; font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 2px; width: 54px; flex: none">{{l.time}}</span>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 15px; line-height: 1.5; color: {{l.color}}">{{l.en}}</span>
+<sc-if value="{{l.verse}}" hint-placeholder-val="{{false}}"><span style="align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: #12261C; color: #7EE2B8; font-size: 12px; font-weight: 600">John 3:16 found · each listener gets it from their own Bible</span></sc-if>
+</div>
+</div>
+</sc-for>
+</section>
+
+<main style="flex: 999 1 480px; min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px">
+<h2 style="margin: 0; font-size: 20px">{{sel.name}}</h2>
+<span style="color: #9AA0AA">Verses from {{sel.bible}} · {{sel.count}} listening</span>
+</div>
+<sc-for list="{{selLines}}" as="t" hint-placeholder-count="5">
+<div lang="{{sel.code}}" dir="{{sel.dir}}" style="padding: 12px 14px; border-radius: 10px; background: {{t.bg}}; border: 1px solid {{t.border}}; font-size: 16px; line-height: 1.55; color: {{t.color}}">{{t.text}}<sc-if value="{{t.verse}}" hint-placeholder-val="{{false}}"><span style="display: block; margin-top: 6px; font-size: 12px; color: #7EE2B8">Bible text, not machine-translated</span></sc-if></div>
+</sc-for>
+<p style="margin: 4px 0 0; color: #9AA0AA; font-size: 12px">Sample translations for the mock.</p>
+</main>
+
+<aside style="flex: 1 1 320px; max-width: 380px; min-width: 0; padding: 18px; border-left: 1px solid #262A33; background: #13161C; display: flex; flex-direction: column; gap: 16px">
+<section aria-label="How listeners join" style="display: flex; gap: 14px; align-items: center; padding: 14px; border-radius: 12px; background: #171A21; border: 1px solid #262A33">
+<div role="img" aria-label="QR code placeholder" style="width: 96px; height: 96px; flex: none; border-radius: 8px; background: #fff; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 10px; box-sizing: border-box">
+<span style="background: #111"></span><span style="background: #111"></span><span></span><span style="background: #111"></span><span style="background: #111"></span>
+<span style="background: #111"></span><span></span><span style="background: #111"></span><span></span><span style="background: #111"></span>
+<span></span><span style="background: #111"></span><span style="background: #111"></span><span style="background: #111"></span><span></span>
+<span style="background: #111"></span><span></span><span style="background: #111"></span><span></span><span style="background: #111"></span>
+<span style="background: #111"></span><span style="background: #111"></span><span></span><span style="background: #111"></span><span style="background: #111"></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<span style="font-weight: 700; font-size: 14px">Scan to follow along</span>
+<span style="color: #C9CDD4; overflow-wrap: anywhere">[your-church].pentecost.live</span>
+<span style="color: #9AA0AA; font-size: 12px">Opens in the phone’s browser. No app, no account.</span>
+</div>
+</section>
+
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #9AA0AA">Languages</h2><button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #333844; background: transparent; color: #E8EAED">+ Add</button></div>
+<sc-for list="{{langs}}" as="g" hint-placeholder-count="5">
+<button type="button" onClick="{{g.pick}}" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border-radius: 10px; border: 2px solid {{g.ring}}; background: #171A21; color: #E8EAED; text-align: left">
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1"><span style="font-weight: 600">{{g.name}}</span><span style="font-size: 12px; color: #9AA0AA">{{g.bible}}</span></span>
+<span style="font-size: 12px; color: #C9CDD4">{{g.count}} listening</span>
+</button>
+</sc-for>
+
+<section aria-label="Engine" style="padding: 14px; border-radius: 12px; background: #171A21; border: 1px solid #262A33; display: flex; flex-direction: column; gap: 8px; line-height: 1.45">
+<div style="display: flex; justify-content: space-between"><span style="color: #9AA0AA">Speech to text</span><span>On this computer · free</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #9AA0AA">Translation</span><span>Claude · your key</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #9AA0AA">Spoken audio</span><span>العربية, Polski</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #9AA0AA">Phones connect</span><span>Internet · 50 phones</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #9AA0AA">Cost so far (estimate)</span><span>[≈ $0.00]</span></div>
+<span style="font-size: 12px; color: #9AA0AA">Cost grows with languages, not listeners.</span>
+<a href="#" style="font-size: 12px">Copy caption link for FreeShow, ProPresenter or OBS</a>
+</section>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sel: 0, paused: false }; }
+  renderVals() {
+    const en = [
+      ['10:56:02', 'Turn with me to John chapter three, verse sixteen.', false],
+      ['10:56:09', 'For God so loved the world that He gave His one and only Son…', true],
+      ['10:56:31', 'Grace doesn’t wait for us to clean ourselves up.', false],
+      ['10:56:36', 'God’s grace finds us where we are.', false],
+      ['10:56:40', 'And it never leaves us where it found us…', false]
+    ];
+    const langs = [
+      { name: 'العربية', code: 'ar', dir: 'rtl', bible: 'Van Dyck (1865)', count: 16, t: [
+        'افتحوا معي إنجيل يوحنا، الأصحاح الثالث، العدد السادس عشر.',
+        'لأَنَّهُ هكَذَا أَحَبَّ اللهُ الْعَالَمَ حَتَّى بَذَلَ ابْنَهُ الْوَحِيدَ، لِكَيْ لاَ يَهْلِكَ كُلُّ مَنْ يُؤْمِنُ بِهِ، بَلْ تَكُونُ لَهُ الْحَيَاةُ الأَبَدِيَّةُ.',
+        'النعمة لا تنتظر حتى نُصلح أنفسنا.',
+        'نعمة الله تجدنا حيث نحن.',
+        'ولا تتركنا أبدًا حيث وجدتنا…'] },
+      { name: 'Polski', code: 'pl', dir: 'ltr', bible: 'Biblia Gdańska', count: 11, t: [
+        'Otwórzcie ze mną Ewangelię Jana, rozdział trzeci, werset szesnasty.',
+        'Albowiem tak Bóg umiłował świat, że Syna swego jednorodzonego dał, aby każdy, kto weń wierzy, nie zginął, ale miał żywot wieczny.',
+        'Łaska nie czeka, aż sami się naprawimy.',
+        'Łaska Boża znajduje nas tam, gdzie jesteśmy.',
+        'I nigdy nie zostawia nas tam, gdzie nas znalazła…'] },
+      { name: 'Română', code: 'ro', dir: 'ltr', bible: 'Cornilescu (1924)', count: 8, t: [
+        'Deschideți împreună cu mine la Ioan, capitolul trei, versetul șaisprezece.',
+        'Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat pe singurul Lui Fiu, pentru ca oricine crede în El să nu piară, ci să aibă viaţa veşnică.',
+        'Harul nu așteaptă să ne îndreptăm singuri.',
+        'Harul lui Dumnezeu ne găsește acolo unde suntem.',
+        'Și nu ne lasă niciodată acolo unde ne-a găsit…'] },
+      { name: 'Português', code: 'pt', dir: 'ltr', bible: 'Almeida (public-domain edition)', count: 6, t: [
+        'Abram comigo em João, capítulo três, versículo dezesseis.',
+        'Porque Deus amou o mundo de tal maneira que deu o seu Filho unigênito, para que todo aquele que nele crê não pereça, mas tenha a vida eterna.',
+        'A graça não espera que nos arrumemos.',
+        'A graça de Deus nos encontra onde estamos.',
+        'E nunca nos deixa onde nos encontrou…'] },
+      { name: 'Español', code: 'es', dir: 'ltr', bible: 'Reina-Valera 1909', count: 5, t: [
+        'Abran conmigo en Juan capítulo tres, versículo dieciséis.',
+        'Porque de tal manera amó Dios al mundo, que haya dado á su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.',
+        'La gracia no espera a que nos arreglemos.',
+        'La gracia de Dios nos encuentra donde estamos.',
+        'Y nunca nos deja donde nos encontró…'] },
+      { name: 'Yorùbá', code: 'yo', dir: 'ltr', bible: 'Bibeli Mimọ', count: 4, t: [
+        'Ẹ jẹ́ ká ṣí Jòhánù orí kẹta, ẹsẹ kẹrìndínlógún.',
+        'Nitori Ọlọrun fẹ araiye tobẹ̃ ge, ti o fi Ọmọ bibi rẹ̀ kanṣoṣo funni, ki ẹnikẹni ti o ba gbà a gbọ́ ki o má ba ṣegbé, ṣugbọn ki o le ni ìye ainipẹkun.',
+        'Oore-ọ̀fẹ́ kò dúró de wa láti tún ara wa ṣe.',
+        'Oore-ọ̀fẹ́ Ọlọ́run rí wa níbi tí a wà.',
+        'Kò sì ní fi wá sílẹ̀ níbi tí ó ti rí wa…'] }
+    ];
+    const sel = langs[this.state.sel];
+    const last = en.length - 1;
+    const paused = this.state.paused;
+    return {
+      lines: en.map(([time, text, verse], i) => ({ time, en: text, verse, color: i === last ? '#FFFFFF' : '#C9CDD4' })),
+      sel,
+      selLines: sel.t.map((text, i) => ({
+        text, verse: en[i][2],
+        bg: i === last ? '#232937' : '#171A21',
+        border: i === last ? '#F2B544' : '#262A33',
+        color: i === last ? '#FFFFFF' : '#C9CDD4'
+      })),
+      langs: langs.map((g, i) => ({ ...g, ring: i === this.state.sel ? '#F2B544' : '#262A33', pick: () => this.setState({ sel: i }) })),
+      statusText: paused ? 'Paused' : 'Listening · 24:16',
+      statusColor: paused ? '#F2B544' : '#FF8A8C',
+      statusBg: paused ? '#2A2414' : '#2A1416',
+      pauseLabel: paused ? 'Resume' : 'Pause',
+      togglePause: () => this.setState({ paused: !paused })
+    };
+  }
+}
+</script>
+</body>
+</html>

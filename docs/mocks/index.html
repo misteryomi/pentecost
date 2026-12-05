@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pentecost: UI mocks</title>
+<style>
+body{margin:0;background:#0F1115;color:#E8EAED;font-family:Inter,system-ui,sans-serif;padding:32px}
+h1{margin:0 0 4px;font-size:24px}
+h2{margin:40px 0 12px;font-size:18px}
+p{color:#9AA0AA;margin:0}
+.grid{display:flex;flex-wrap:wrap;gap:24px}
+.card{display:flex;flex-direction:column;gap:8px;color:#E8EAED;text-decoration:none}
+.card span{font-weight:600}
+.frame{overflow:hidden;border:1px solid #262A33;border-radius:10px;background:#000}
+.frame iframe{border:0;transform-origin:0 0;pointer-events:none}
+a{color:#F2B544}
+</style>
+</head>
+<body>
+<h1>UI mocks</h1>
+<p>Click a screen to open it full size. Screens marked “clickable” respond to clicks.</p>
+
+<h2>Pentecost (working name)</h2>
+<div class="grid">
+<a class="card" href="translation/Main.dc.html"><span>Operator console · clickable</span><div class="frame" style="width:576px;height:384px"><iframe src="translation/Main.dc.html" style="width:1440px;height:960px;transform:scale(.4)"></iframe></div></a>
+<a class="card" href="translation/Listener.dc.html"><span>Listener phone · clickable</span><div class="frame" style="width:195px;height:422px"><iframe src="translation/Listener.dc.html" style="width:390px;height:844px;transform:scale(.5)"></iframe></div></a>
+<a class="card" href="translation/Setup.dc.html"><span>Start a session · clickable</span><div class="frame" style="width:440px;height:344px"><iframe src="translation/Setup.dc.html" style="width:1100px;height:860px;transform:scale(.4)"></iframe></div></a>
+<a class="card" href="translation/Overlay.dc.html"><span>Projector / stream captions</span><div class="frame" style="width:512px;height:288px"><iframe src="translation/Overlay.dc.html" style="width:1280px;height:720px;transform:scale(.4)"></iframe></div></a>
+</div>
+
+</body>
+</html>

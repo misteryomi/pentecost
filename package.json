@@ -1,0 +1,24 @@
+{
+  "name": "pentecost",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Free, open-source live sermon translation for churches",
+  "license": "GPL-3.0-or-later",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "demo": "npm run build -w @pentecost/listener && npm run dev -w @pentecost/desktop",
+    "dev:relay": "npm run dev -w @pentecost/relay",
+    "dev:listener": "npm run dev -w @pentecost/listener",
+    "dev:desktop": "npm run dev -w @pentecost/desktop",
+    "build": "npm run build -w @pentecost/listener && npm run build -w @pentecost/desktop",
+    "start:relay": "npm run start -w @pentecost/relay",
+    "test": "npm test -w @pentecost/relay",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

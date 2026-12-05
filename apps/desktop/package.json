@@ -1,0 +1,27 @@
+{
+  "name": "@pentecost/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pentecost operator app: captures the sermon and sends translations to phones",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && electron .",
+    "start": "electron .",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pentecost/protocol": "0.1.0",
+    "@pentecost/relay": "0.1.0",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/ws": "^8.5.12",
+    "electron": "^45.6.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.6.0"
+  }
+}

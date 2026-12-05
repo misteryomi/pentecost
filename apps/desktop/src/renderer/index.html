@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+    <title>Pentecost</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3c2 3 4 5 4 8a4 4 0 0 1-8 0c0-3 2-5 4-8zM5 21h14"></path></svg>
+        <h1>Pentecost</h1>
+        <span id="session-label" class="muted"></span>
+      </div>
+      <span id="status" class="pill" role="status"></span>
+      <div class="spacer"></div>
+      <button id="demo" type="button" class="secondary" disabled>Play demo sermon</button>
+      <button id="session" type="button" class="primary">Start session</button>
+    </header>
+
+    <div class="layout">
+      <aside class="panel settings" aria-label="Session settings">
+        <h2>Session</h2>
+        <label for="church">Church name</label>
+        <input id="church" type="text" autocomplete="off" />
+        <label for="title">Service</label>
+        <input id="title" type="text" autocomplete="off" />
+
+        <h2>Languages offered</h2>
+        <div id="languages" class="chips"></div>
+        <p class="hint">Demo translations only for now. Real AI translation with your key comes next.</p>
+
+        <h2>Phones connect through</h2>
+        <label class="radio"><input type="radio" name="mode" value="local" /> <span><strong>Church Wi-Fi only</strong><br /><span class="muted">This computer serves the page. Phones must be on the same Wi-Fi.</span></span></label>
+        <label class="radio"><input type="radio" name="mode" value="internet" /> <span><strong>The internet</strong><br /><span class="muted">Phones connect through a relay server. Works on mobile data.</span></span></label>
+        <div id="relay-url-row" hidden>
+          <label for="relay-url">Relay address</label>
+          <input id="relay-url" type="url" placeholder="https://relay.example.org" autocomplete="off" />
+        </div>
+      </aside>
+
+      <main class="panel feed" aria-label="Live transcript">
+        <div class="feed-head">
+          <h2>Live transcript</h2>
+          <span class="muted">What was said, and what each language receives</span>
+        </div>
+        <div id="feed" class="feed-body">
+          <p id="feed-empty" class="muted empty">Start a session, then play the demo sermon to see captions flow to phones.</p>
+        </div>
+      </main>
+
+      <aside class="panel join" aria-label="How listeners join">
+        <div id="qr-box" class="qr-box">
+          <img id="qr" alt="QR code for listeners to join" hidden />
+          <p id="qr-empty" class="muted">The QR code appears when the session starts.</p>
+        </div>
+        <p id="join-url" class="join-url"></p>
+        <div class="row">
+          <button id="open" type="button" class="secondary" disabled>Open phone page</button>
+          <button id="copy" type="button" class="secondary" disabled>Copy link</button>
+        </div>
+        <h2>Listening now</h2>
+        <ul id="listeners" class="listeners"></ul>
+        <p id="total" class="muted"></p>
+      </aside>
+    </div>
+    <script src="renderer.js"></script>
+  </body>
+</html>
