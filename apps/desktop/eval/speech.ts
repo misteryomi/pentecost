@@ -10,14 +10,15 @@
  * downloaded by the app (or --model <folder>).
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { loadVocabulary, writeHotwords } from '../src/main/speech/hotwords.ts'
 import { SpeechModel } from '../src/main/speech/model.ts'
 import { StreamingRecognizer, int16ToFloat32 } from '../src/main/speech/recognizer.ts'
-import { wordErrorRate } from './wer.ts'
+import { trimToStart, wordErrorRate } from './wer.ts'
 
 /** ffmpeg audio filters that imitate what a church does to sound. */
 export const CONDITIONS: Record<string, { about: string; filter: string | null; noise?: number }> = {
@@ -39,6 +40,10 @@ const { values } = parseArgs({
     seconds: { type: 'string' },
     model: { type: 'string', default: join(homedir(), 'Library', 'Application Support', 'Pentecost', 'models', 'nemotron-3.5-streaming') },
     show: { type: 'boolean', default: false },
+    /** Church word list: "default" (Bible books and church words) or extra comma-separated names. */
+    hotwords: { type: 'string' },
+    /** Beam search without a word list, to measure the decoding on its own. */
+    beam: { type: 'boolean', default: false },
   },
 })
 if (!values.audio || !values.reference) {
@@ -63,6 +68,17 @@ if (values.from) {
 reference = reference.split(/\s+/).slice(0, 4000).join(' ')
 
 const work = mkdtempSync(join(tmpdir(), 'pentecost-eval-'))
+let hotwordsFile: string | undefined
+if (values.hotwords !== undefined) {
+  hotwordsFile = join(work, 'hotwords.txt')
+  const names = values.hotwords === 'default' ? [] : values.hotwords.split(',').map((w) => w.trim()).filter(Boolean)
+  const { written, skipped } = writeHotwords(hotwordsFile, names, loadVocabulary(model.paths().tokens))
+  console.log(`word list: ${written} phrases${skipped.length ? `, skipped ${skipped.join(', ')}` : ''}`)
+}
+if (values.beam && !hotwordsFile) {
+  hotwordsFile = join(work, 'empty-hotwords.txt')
+  writeFileSync(hotwordsFile, '')
+}
 try {
   for (const name of values.conditions!.split(',')) {
     const condition = CONDITIONS[name]
@@ -72,19 +88,13 @@ try {
     const t0 = performance.now()
     const recognizer = new StreamingRecognizer(sherpa, model.paths(), values.language || undefined, 4, (e) => {
       if (e.type === 'final') sentences.push(e.text)
-    })
+    }, {}, hotwordsFile)
     for (let pos = 0; pos < samples.length; pos += 1600) recognizer.push(samples.subarray(pos, pos + 1600))
     recognizer.finish()
     const seconds = samples.length / 16000
     const speed = seconds / ((performance.now() - t0) / 1000)
 
-    let hypothesis = sentences.join(' ')
-    if (values.from) {
-      // Drop what comes before the text starts (e.g. an audiobook's introduction).
-      const anchor = values.from.toLowerCase().split(/\s+/).slice(0, 4).join(' ')
-      const at = hypothesis.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, '').indexOf(anchor)
-      if (at > 0) hypothesis = hypothesis.slice(hypothesis.toLowerCase().indexOf(anchor.split(' ')[0]!, at > 20 ? at - 20 : 0))
-    }
+    const hypothesis = values.from ? trimToStart(sentences.join(' '), values.from) : sentences.join(' ')
     const r = wordErrorRate(reference, hypothesis)
     console.log(
       `${name.padEnd(11)} WER ${(r.wer * 100).toFixed(1).padStart(5)}%  (${r.substitutions} wrong, ${r.deletions} missed, ${r.insertions} extra, of ${r.refWords} words)  ${speed.toFixed(0)}x real time  · ${condition.about}`,

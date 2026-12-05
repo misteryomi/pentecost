@@ -127,3 +127,24 @@ export function wordErrorRate(reference: string, hypothesis: string): WerResult 
     topErrors: [...errors].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([error, count]) => ({ error, count })),
   }
 }
+
+/**
+ * Drops speech before the text starts (e.g. an audiobook's spoken introduction): finds where
+ * the first words of the text best match the transcript, allowing for recognition errors.
+ */
+export function trimToStart(hypothesis: string, firstWords: string): string {
+  const anchor = normalize(firstWords).slice(0, 8)
+  const words = hypothesis.trim().split(/\s+/)
+  const norm = words.map((w) => normalize(w).join(' '))
+  let best = 0
+  let bestScore = -1
+  for (let i = 0; i < Math.min(words.length, 400); i++) {
+    let score = 0
+    for (let k = 0; k < anchor.length; k++) if (norm[i + k] === anchor[k]) score++
+    if (score > bestScore) {
+      bestScore = score
+      best = i
+    }
+  }
+  return bestScore >= Math.ceil(anchor.length / 2) ? words.slice(best).join(' ') : hypothesis
+}

@@ -95,6 +95,15 @@ describe('sentence segmenter', () => {
     assert.deepEqual(finals(seg.update('he gave his Son . Grace waits.', 12).events), ['Grace waits.'])
   })
 
+  it('does not re-send text when the recognizer revises words it already wrote', () => {
+    const seg = new SentenceSegmenter({ framesPerSecond: 12.5 })
+    assert.deepEqual(finals(seg.update('around the John and I saw', 10).events), ['around the John and I saw'])
+    // Beam search changes an earlier word ("John" → "gym") and carries on.
+    const events = seg.update('around the gym and I saw a lady and she', 0).events
+    assert.deepEqual(finals(events), [])
+    assert.equal(partial(events), 'a lady and she')
+  })
+
   it('asks for a reset at a pause once the text is long', () => {
     const seg = new SentenceSegmenter({ framesPerSecond: 12.5, resetAfterChars: 20 })
     const result = seg.update('This is a longer sentence than twenty characters', 12)

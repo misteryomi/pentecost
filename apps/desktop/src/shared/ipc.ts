@@ -27,6 +27,8 @@ export interface Settings {
   keep: string[]
   /** Microphone or sound-card input ('' = the system default). */
   audioDevice: string
+  /** Help the recognizer hear Bible books, church words and the names in `keep`. */
+  boostChurchWords: boolean
 }
 
 export interface SpeechState {

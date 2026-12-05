@@ -20,6 +20,7 @@ export function defaultSettings(): Settings {
     ollamaUrl: 'http://127.0.0.1:11434',
     keep: [],
     audioDevice: '',
+    boostChurchWords: true,
   }
 }
 

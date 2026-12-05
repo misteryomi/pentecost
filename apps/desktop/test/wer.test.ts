@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { normalize, wordErrorRate } from '../eval/wer.ts'
+import { normalize, trimToStart, wordErrorRate } from '../eval/wer.ts'
 
 describe('word error rate', () => {
   it('ignores case, punctuation and how numbers are written', () => {
@@ -17,6 +17,11 @@ describe('word error rate', () => {
     assert.equal(r.deletions, 0)
     assert.equal(r.wer, 2 / 5)
     assert.deepEqual(r.topErrors.map((e) => e.error).sort(), ['+the', 'free → three'])
+  })
+
+  it('trims speech before the text starts, even with recognition errors in the first words', () => {
+    assert.equal(trimToStart('this is a librivox recording by grace are you saved through faith', 'By grace are ye saved through faith'), 'by grace are you saved through faith')
+    assert.equal(trimToStart('nothing like it at all', 'By grace are ye saved'), 'nothing like it at all', 'no match: unchanged')
   })
 
   it('aligns to the part of the text the recording covers', () => {

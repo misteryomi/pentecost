@@ -33,6 +33,8 @@ export class StreamingRecognizer {
     threads: number,
     private readonly onEvent: (e: SegmenterEvent) => void,
     tuning: Omit<SegmenterOptions, 'framesPerSecond'> = {},
+    /** A hotwords file (see hotwords.ts). Switches to beam search, which can follow the boosts. */
+    hotwordsFile?: string,
   ) {
     this.segmenter = new SentenceSegmenter({ ...tuning, framesPerSecond: FRAMES_PER_SECOND })
     this.recognizer = new sherpa.OnlineRecognizer({
@@ -43,7 +45,8 @@ export class StreamingRecognizer {
         numThreads: threads,
         provider: 'cpu',
       },
-      decodingMethod: 'greedy_search',
+      decodingMethod: hotwordsFile ? 'modified_beam_search' : 'greedy_search',
+      ...(hotwordsFile ? { maxActivePaths: 4, hotwordsFile, hotwordsScore: 1.5 } : {}),
       enableEndpoint: false,
     })
     this.stream = this.recognizer.createStream()
