@@ -1,5 +1,5 @@
 import { LANGUAGES, type Caption } from '@pentecost/protocol'
-import type { Api, AppState, DeliveryMode } from '../shared/ipc.ts'
+import type { Api, AppState, DeliveryMode, ProviderId } from '../shared/ipc.ts'
 
 declare global {
   interface Window {
@@ -20,6 +20,19 @@ const els = {
   church: $<HTMLInputElement>('church'),
   title: $<HTMLInputElement>('title'),
   languages: $('languages'),
+  languagesHint: $('languages-hint'),
+  provider: $<HTMLSelectElement>('provider'),
+  providerNote: $('provider-note'),
+  keyRow: $('key-row'),
+  apiKey: $<HTMLInputElement>('api-key'),
+  saveKey: $<HTMLButtonElement>('save-key'),
+  keyStatus: $('key-status'),
+  ollamaRow: $('ollama-row'),
+  ollamaUrl: $<HTMLInputElement>('ollama-url'),
+  modelRow: $('model-row'),
+  model: $<HTMLSelectElement>('model'),
+  translationError: $('translation-error'),
+  keep: $<HTMLInputElement>('keep'),
   relayRow: $('relay-url-row'),
   relayUrl: $<HTMLInputElement>('relay-url'),
   feed: $('feed'),
@@ -88,6 +101,8 @@ function render(next: AppState): void {
     }),
   )
 
+  renderTranslation(next)
+
   els.qr.hidden = !next.qr
   els.qrEmpty.hidden = !!next.qr
   if (next.qr) els.qr.src = next.qr
@@ -101,6 +116,46 @@ function render(next: AppState): void {
     }),
   )
   els.total.textContent = next.sessionOn ? `${next.totalListeners} phone${next.totalListeners === 1 ? '' : 's'} connected` : ''
+}
+
+function renderTranslation(next: AppState): void {
+  const s = next.settings
+  const info = next.providers.find((p) => p.id === s.provider)
+
+  if (els.provider.options.length !== next.providers.length) {
+    els.provider.replaceChildren(...next.providers.map((p) => el('option', { value: p.id }, p.name)))
+  }
+  els.provider.value = s.provider
+  els.providerNote.textContent = info?.note ?? ''
+  els.languagesHint.textContent = s.provider === 'demo' ? 'The demo only has translations for these languages. Connect an AI provider for more.' : ''
+
+  els.keyRow.hidden = !info?.needsKey
+  if (info?.needsKey) {
+    const link = info.keyUrl ? el('a', { href: info.keyUrl, target: '_blank', rel: 'noreferrer' }, 'Get a key') : null
+    if (info.hasKey) {
+      const remove = el('button', { type: 'button', className: 'linkish' }, 'Remove')
+      remove.onclick = () => api.removeKey(info.id)
+      const where = next.keysEncrypted ? 'kept in this computer’s keychain' : 'stored on this computer (no keychain available)'
+      els.keyStatus.replaceChildren(el('span', { className: 'ok-text' }, 'Key saved'), ` · ${where} · `, remove)
+      els.apiKey.placeholder = 'Paste a new key to replace it'
+    } else {
+      els.keyStatus.replaceChildren('No key yet. ', ...(link ? [link] : []))
+      els.apiKey.placeholder = 'Paste the key'
+    }
+  }
+
+  els.ollamaRow.hidden = s.provider !== 'ollama'
+  if (document.activeElement !== els.ollamaUrl) els.ollamaUrl.value = s.ollamaUrl
+
+  const showModels = s.provider !== 'demo' && (next.models.length > 0 || !!s.model)
+  els.modelRow.hidden = !showModels
+  const models = next.models.includes(s.model) || !s.model ? next.models : [s.model, ...next.models]
+  els.model.replaceChildren(...models.map((m) => el('option', { value: m }, m)))
+  els.model.value = s.model
+
+  els.translationError.hidden = !next.translationError
+  els.translationError.textContent = next.translationError ?? ''
+  if (document.activeElement !== els.keep) els.keep.value = s.keep.join(', ')
 }
 
 // ---- captions → transcript
@@ -151,6 +206,23 @@ els.title.onchange = () => api.updateSettings({ title: els.title.value })
 els.relayUrl.onchange = () => api.updateSettings({ relayUrl: els.relayUrl.value })
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
   radio.onchange = () => api.updateSettings({ mode: radio.value as DeliveryMode })
+}
+els.provider.onchange = () => api.updateSettings({ provider: els.provider.value as ProviderId })
+els.model.onchange = () => api.updateSettings({ model: els.model.value })
+els.ollamaUrl.onchange = () => api.updateSettings({ ollamaUrl: els.ollamaUrl.value })
+els.keep.onchange = () => api.updateSettings({ keep: els.keep.value.split(',') })
+els.saveKey.onclick = async () => {
+  const key = els.apiKey.value
+  els.saveKey.disabled = true
+  els.saveKey.textContent = 'Checking…'
+  const result = await api.saveKey(state.settings.provider, key)
+  els.saveKey.disabled = false
+  els.saveKey.textContent = 'Save'
+  if (result.ok) els.apiKey.value = ''
+  else els.keyStatus.replaceChildren(el('span', { className: 'error-text' }, result.error ?? 'The key did not work.'))
+}
+els.apiKey.onkeydown = (e) => {
+  if (e.key === 'Enter') els.saveKey.click()
 }
 els.open.onclick = () => api.openJoinUrl()
 els.copy.onclick = async () => {

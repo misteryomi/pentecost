@@ -29,7 +29,32 @@
 
         <h2>Languages offered</h2>
         <div id="languages" class="chips"></div>
-        <p class="hint">Demo translations only for now. Real AI translation with your key comes next.</p>
+        <p id="languages-hint" class="hint"></p>
+
+        <h2>Translation</h2>
+        <label for="provider">Translated by</label>
+        <select id="provider"></select>
+        <p id="provider-note" class="hint"></p>
+        <div id="key-row" class="stack" hidden>
+          <label for="api-key">API key</label>
+          <div class="row">
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key" />
+            <button id="save-key" type="button" class="secondary">Save</button>
+          </div>
+          <p id="key-status" class="hint"></p>
+        </div>
+        <div id="ollama-row" class="stack" hidden>
+          <label for="ollama-url">Ollama address</label>
+          <input id="ollama-url" type="url" autocomplete="off" />
+        </div>
+        <div id="model-row" class="stack" hidden>
+          <label for="model">Model</label>
+          <select id="model"></select>
+        </div>
+        <p id="translation-error" class="error-text" role="alert" hidden></p>
+        <label for="keep">Keep these words as they are</label>
+        <input id="keep" type="text" autocomplete="off" placeholder="Pastor Adé, Grace Chapel, Selah" />
+        <p class="hint">Names of people, the church and ministries, separated by commas.</p>
 
         <h2>Phones connect through</h2>
         <label class="radio"><input type="radio" name="mode" value="local" /> <span><strong>Church Wi-Fi only</strong><br /><span class="muted">This computer serves the page. Phones must be on the same Wi-Fi.</span></span></label>
@@ -57,7 +82,7 @@
         </div>
         <p id="join-url" class="join-url"></p>
         <div class="row">
-          <button id="open" type="button" class="secondary" disabled>Open phone page</button>
+          <button id="open" type="button" class="secondary" disabled>Open page</button>
           <button id="copy" type="button" class="secondary" disabled>Copy link</button>
         </div>
         <h2>Listening now</h2>

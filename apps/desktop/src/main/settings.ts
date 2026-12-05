@@ -15,6 +15,10 @@ export function defaultSettings(): Settings {
     localPort: 8787,
     room: newRoomId('church'),
     key: randomBytes(24).toString('hex'),
+    provider: 'demo',
+    model: '',
+    ollamaUrl: 'http://127.0.0.1:11434',
+    keep: [],
   }
 }
 
@@ -45,6 +49,7 @@ export class SettingsStore {
     next.room = this.value.room
     next.key = this.value.key
     next.languages = [...new Set(next.languages)]
+    next.keep = [...new Set(next.keep.map((k) => k.trim()).filter(Boolean))]
     next.localPort = Number.isInteger(next.localPort) && next.localPort > 0 && next.localPort < 65536 ? next.localPort : 8787
     this.value = next
     this.save()

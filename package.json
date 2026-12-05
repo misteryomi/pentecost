@@ -15,7 +15,7 @@
     "dev:desktop": "npm run dev -w @pentecost/desktop",
     "build": "npm run build -w @pentecost/listener && npm run build -w @pentecost/desktop",
     "start:relay": "npm run start -w @pentecost/relay",
-    "test": "npm test -w @pentecost/relay",
+    "test": "npm test -w @pentecost/relay && npm test -w @pentecost/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "engines": {

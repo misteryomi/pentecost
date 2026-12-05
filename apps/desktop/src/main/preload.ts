@@ -9,6 +9,9 @@ const api: Api = {
   setDemo: (on) => ipcRenderer.invoke(IPC.setDemo, on),
   openJoinUrl: () => ipcRenderer.invoke(IPC.openJoinUrl),
   copyJoinUrl: () => ipcRenderer.invoke(IPC.copyJoinUrl),
+  saveKey: (provider, key) => ipcRenderer.invoke(IPC.saveKey, provider, key),
+  removeKey: (provider) => ipcRenderer.invoke(IPC.removeKey, provider),
+  refreshModels: () => ipcRenderer.invoke(IPC.refreshModels),
   onEvent: (listener) => {
     const handler = (_e: Electron.IpcRendererEvent, event: AppEvent) => listener(event)
     ipcRenderer.on(IPC.event, handler)

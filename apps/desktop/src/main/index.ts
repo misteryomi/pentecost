@@ -4,25 +4,29 @@ import { join } from 'node:path'
 import QRCode from 'qrcode'
 import { LANGUAGES, type Caption, type SessionInfo } from '@pentecost/protocol'
 import { startRelay, type Relay } from '@pentecost/relay/server'
-import { IPC, type AppEvent, type AppState, type Settings } from '../shared/ipc.ts'
-import { DEMO_LANGUAGES, demoTranslationTable } from './demo-sermon.ts'
+import { IPC, type AppEvent, type AppState, type ProviderId, type Settings } from '../shared/ipc.ts'
+import { demoTranslationTable } from './demo-sermon.ts'
 import { DemoSpeaker } from './demo-speaker.ts'
 import { Pipeline } from './pipeline.ts'
 import { RelayPublisher } from './publisher.ts'
+import { SecretStore } from './secrets.ts'
 import { SettingsStore } from './settings.ts'
-import { FixtureTranslator } from './translator.ts'
+import { PROVIDERS, createTranslator, listModels, suggestModel } from './translation/providers.ts'
+import { FixtureTranslator, type Translator } from './translation/types.ts'
 
 // dist/main.cjs → apps/desktop/dist; the built phone app lives in apps/listener/dist.
 const LISTENER_DIST = process.env.PENTECOST_LISTENER_DIST ?? join(__dirname, '..', '..', 'listener', 'dist')
 
 let win: BrowserWindow | null = null
 let settings: SettingsStore
+let secrets: SecretStore
 let publisher: RelayPublisher | null = null
 let localRelay: Relay | null = null
 
-const translator = new FixtureTranslator(demoTranslationTable())
+const demoTranslator = new FixtureTranslator(demoTranslationTable())
+let translator: Translator = demoTranslator
 
-const state: Omit<AppState, 'settings' | 'available'> = {
+const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncrypted'> = {
   sessionOn: false,
   relay: 'off',
   joinUrl: null,
@@ -30,26 +34,85 @@ const state: Omit<AppState, 'settings' | 'available'> = {
   demo: false,
   listeners: {},
   totalListeners: 0,
+  models: [],
+  translationError: null,
 }
 
 const pipeline = new Pipeline({
-  translator,
+  translator: () => translator,
   source: () => settings.value.source,
-  targets: () => settings.value.languages.filter((l) => translator.targets.includes(l)),
+  targets: () => offeredLanguages(settings.value),
+  keep: () => settings.value.keep,
   publish: (caption: Caption) => {
     publisher?.publish(caption)
     emit({ type: 'caption', caption })
   },
-  onError: (error, lang) => console.warn(`translation into ${lang} failed:`, error.message),
+  onTranslationResult: (error) => {
+    const message = error ? error.message : null
+    if (message) console.warn('translation:', message)
+    if (message !== state.translationError) {
+      state.translationError = message
+      pushState()
+    }
+  },
 })
 const demo = new DemoSpeaker(pipeline)
+
+/** Languages the current translator can produce (never the language being preached). */
+function availableLanguages(source: string): string[] {
+  const codes = translator.targets === 'any' ? Object.keys(LANGUAGES) : translator.targets
+  return codes.filter((code) => code !== source && code in LANGUAGES)
+}
+
+/** The chosen languages the current translator can actually serve. */
+function offeredLanguages(s: Settings): string[] {
+  const available = availableLanguages(s.source)
+  return s.languages.filter((code) => available.includes(code))
+}
+
+/** Uses the chosen provider when it is ready; otherwise the demo translations. */
+function rebuildTranslator(): void {
+  const s = settings.value
+  const key = PROVIDERS.find((p) => p.id === s.provider)?.needsKey ? secrets.get(s.provider) : null
+  translator = createTranslator(s.provider, s.model, key, s.ollamaUrl) ?? demoTranslator
+  state.translationError = null
+}
+
+async function refreshModels(): Promise<{ ok: boolean; error?: string }> {
+  const s = settings.value
+  const info = PROVIDERS.find((p) => p.id === s.provider)
+  const key = info?.needsKey ? secrets.get(s.provider) : null
+  if (s.provider === 'demo' || (info?.needsKey && !key)) {
+    state.models = []
+    pushState()
+    return { ok: true }
+  }
+  try {
+    const models = await listModels(s.provider, key, s.ollamaUrl)
+    if (settings.value.provider !== s.provider) return { ok: true } // changed meanwhile
+    state.models = models
+    if (!models.includes(settings.value.model)) {
+      settings.update({ model: suggestModel(s.provider, models) })
+      rebuildTranslator()
+      publisher?.updateSession(sessionInfo(settings.value))
+    }
+    pushState()
+    return { ok: true }
+  } catch (error) {
+    state.models = []
+    pushState()
+    return { ok: false, error: (error as Error).message }
+  }
+}
 
 function snapshot(): AppState {
   return {
     ...state,
     demo: demo.running,
     settings: settings.value,
-    available: DEMO_LANGUAGES.filter((code) => translator.targets.includes(code)).map((code) => LANGUAGES[code]!),
+    available: availableLanguages(settings.value.source).map((code) => LANGUAGES[code]!),
+    providers: PROVIDERS.map((p) => ({ ...p, hasKey: p.needsKey ? secrets.has(p.id) : true })),
+    keysEncrypted: secrets.encrypted,
   }
 }
 
@@ -69,7 +132,7 @@ function sessionInfo(s: Settings): SessionInfo {
     church: s.church,
     title: s.title,
     source,
-    languages: s.languages.map((code) => LANGUAGES[code] ?? { code, name: code, dir: 'ltr' as const }),
+    languages: offeredLanguages(s).map((code) => LANGUAGES[code]!),
   }
 }
 
@@ -150,6 +213,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateSettings, (_e, patch: Partial<Settings>) => {
     const before = settings.value
     const next = settings.update(sanitize(patch))
+    const translatorChanged = before.provider !== next.provider || before.model !== next.model || before.ollamaUrl !== next.ollamaUrl
+    if (translatorChanged) rebuildTranslator()
+    if (before.provider !== next.provider || before.ollamaUrl !== next.ollamaUrl) void refreshModels()
     if (state.sessionOn) {
       const deliveryChanged = before.mode !== next.mode || before.relayUrl !== next.relayUrl || before.localPort !== next.localPort
       if (deliveryChanged) return stopSession().then(startSession)
@@ -170,6 +236,33 @@ function registerIpc(): void {
   ipcMain.handle(IPC.copyJoinUrl, () => {
     if (state.joinUrl) clipboard.writeText(state.joinUrl)
   })
+  ipcMain.handle(IPC.saveKey, async (_e, provider: ProviderId, key: string) => {
+    const info = PROVIDERS.find((p) => p.id === provider)
+    if (!info?.needsKey || typeof key !== 'string' || !key.trim()) return { ok: false, error: 'Enter a key.' }
+    const trimmed = key.trim()
+    try {
+      // Listing models checks the key with the provider before anything is stored.
+      await listModels(provider, trimmed, settings.value.ollamaUrl)
+    } catch (error) {
+      return { ok: false, error: (error as Error).message }
+    }
+    secrets.set(provider, trimmed)
+    if (settings.value.provider === provider) {
+      rebuildTranslator()
+      await refreshModels()
+    }
+    pushState()
+    return { ok: true }
+  })
+  ipcMain.handle(IPC.removeKey, (_e, provider: ProviderId) => {
+    if (PROVIDERS.some((p) => p.id === provider)) secrets.delete(provider)
+    if (settings.value.provider === provider) {
+      rebuildTranslator()
+      state.models = []
+    }
+    return pushState()
+  })
+  ipcMain.handle(IPC.refreshModels, () => refreshModels())
 }
 
 /** Only accept known fields with the right types from the window. */
@@ -181,6 +274,10 @@ function sanitize(patch: Partial<Settings>): Partial<Settings> {
   if (patch.mode === 'local' || patch.mode === 'internet') out.mode = patch.mode
   if (typeof patch.relayUrl === 'string') out.relayUrl = patch.relayUrl.trim()
   if (typeof patch.localPort === 'number') out.localPort = patch.localPort
+  if (typeof patch.provider === 'string' && PROVIDERS.some((p) => p.id === patch.provider)) out.provider = patch.provider
+  if (typeof patch.model === 'string') out.model = patch.model.slice(0, 200)
+  if (typeof patch.ollamaUrl === 'string' && /^https?:\/\//.test(patch.ollamaUrl.trim())) out.ollamaUrl = patch.ollamaUrl.trim()
+  if (Array.isArray(patch.keep)) out.keep = patch.keep.filter((k) => typeof k === 'string').map((k) => k.slice(0, 80)).slice(0, 100)
   return out
 }
 
@@ -210,6 +307,9 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  secrets = new SecretStore(join(app.getPath('userData'), 'secrets.json'))
+  rebuildTranslator()
+  void refreshModels()
   registerIpc()
   createWindow()
   app.on('activate', () => {

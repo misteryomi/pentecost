@@ -2,6 +2,8 @@ import type { Caption, LangCode, Language } from '@pentecost/protocol'
 
 export type DeliveryMode = 'local' | 'internet'
 
+export type ProviderId = 'demo' | 'anthropic' | 'openai' | 'google' | 'openrouter' | 'ollama'
+
 export interface Settings {
   church: string
   title: string
@@ -17,6 +19,21 @@ export interface Settings {
   room: string
   /** Secret proving this desktop owns the room. */
   key: string
+  /** Who translates. 'demo' uses prepared translations of the demo sermon. */
+  provider: ProviderId
+  model: string
+  ollamaUrl: string
+  /** Names and church words to keep untranslated. */
+  keep: string[]
+}
+
+export interface ProviderState {
+  id: ProviderId
+  name: string
+  needsKey: boolean
+  keyUrl?: string
+  note: string
+  hasKey: boolean
 }
 
 export type RelayStatus = 'off' | 'connecting' | 'live' | 'reconnecting' | 'error'
@@ -34,6 +51,13 @@ export interface AppState {
   totalListeners: number
   /** Languages the current translator can produce. */
   available: Language[]
+  providers: ProviderState[]
+  /** Models the chosen provider offers with the saved key. */
+  models: string[]
+  /** false when the OS offers no keychain, so keys are stored unencrypted. */
+  keysEncrypted: boolean
+  /** The latest translation problem, cleared when translation works again. */
+  translationError: string | null
 }
 
 export type AppEvent = { type: 'state'; state: AppState } | { type: 'caption'; caption: Caption }
@@ -47,6 +71,10 @@ export interface Api {
   setDemo(on: boolean): Promise<AppState>
   openJoinUrl(): Promise<void>
   copyJoinUrl(): Promise<void>
+  /** Checks the key with the provider, then stores it encrypted. */
+  saveKey(provider: ProviderId, key: string): Promise<{ ok: boolean; error?: string }>
+  removeKey(provider: ProviderId): Promise<AppState>
+  refreshModels(): Promise<{ ok: boolean; error?: string }>
   onEvent(listener: (event: AppEvent) => void): () => void
 }
 
@@ -58,5 +86,8 @@ export const IPC = {
   setDemo: 'pentecost:set-demo',
   openJoinUrl: 'pentecost:open-join-url',
   copyJoinUrl: 'pentecost:copy-join-url',
+  saveKey: 'pentecost:save-key',
+  removeKey: 'pentecost:remove-key',
+  refreshModels: 'pentecost:refresh-models',
   event: 'pentecost:event',
 } as const
