@@ -1,4 +1,6 @@
 import type { Caption, LangCode } from '@pentecost/protocol'
+import { LANGUAGES } from '@pentecost/protocol'
+import { looksLikeLanguage } from './translation/script-check.ts'
 import type { Translator } from './translation/types.ts'
 
 export interface BibleText {
@@ -61,13 +63,21 @@ export class Pipeline {
     try {
       const translations = await this.opts.translator().translate({ text, source, targets: toTranslate, context, keep: this.opts.keep() })
       const missing: LangCode[] = []
+      const garbled: LangCode[] = []
       for (const target of toTranslate) {
         const translated = translations[target]
         if (translated === undefined) missing.push(target)
+        // Text in the wrong writing system is gibberish from a model that can't do this language.
+        else if (!looksLikeLanguage(translated, target)) garbled.push(target)
         // An empty translation means filler ("um", "okay"): nothing to show.
         else if (translated) this.opts.publish(this.caption(target, translated, true, seq))
       }
-      this.opts.onTranslationResult?.(missing.length ? new Error(`No translation came back for: ${missing.join(', ')}`) : null)
+      const name = (code: LangCode) => LANGUAGES[code]?.name ?? code
+      const problems = [
+        ...(garbled.length ? [`The model can't translate into ${garbled.map(name).join(', ')}: it wrote in the wrong script, so nothing was shown. Choose another model or remove the language.`] : []),
+        ...(missing.length ? [`No translation came back for: ${missing.map(name).join(', ')}`] : []),
+      ]
+      this.opts.onTranslationResult?.(problems.length ? new Error(problems.join(' ')) : null)
     } catch (error) {
       this.opts.onTranslationResult?.(error as Error)
     }

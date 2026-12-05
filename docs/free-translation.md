@@ -30,7 +30,7 @@ Good to know:
 
 Ollama is a free app that runs AI models on your own computer. Nothing leaves the building.
 
-1. Download Ollama from **https://ollama.com/download** and install it.
+1. Download Ollama from **https://ollama.com/download** and install it. Use this official download. A Homebrew-installed Ollama (`brew install ollama`) could not load TranslateGemma in our test (version 0.40.21).
    - **Windows:** run `OllamaSetup.exe`. Needs Windows 10 (22H2) or newer.
    - **Mac:** open the download, drag Ollama to Applications, and open it. Needs macOS 14 or newer.
 2. Open Ollama. It runs quietly in the background, with an icon in the menu bar or system tray.
@@ -40,11 +40,16 @@ Ollama is a free app that runs AI models on your own computer. Nothing leaves th
    - **translategemma:12b** (8.1 GB): better translations. Needs 16 GB of memory; best on a Mac with Apple silicon (M1 or later).
    - **gemma4:e4b** (about 7 GB): a general model that translates all languages in one go. Needs 12 GB of memory.
 
-**Be realistic about speed.** Live translation must keep up with the preacher, roughly one sentence every few seconds, in every language.
-- **Mac with Apple silicon:** should keep up with several languages.
-- **Typical Windows laptop without a graphics card:** expect to keep up with **one or two languages**. If translations fall behind, offer fewer languages, or use Option 1 for the service.
+**Be realistic about speed.** Live translation must keep up with the preacher. With Pentecost's sentence splitting, a new sentence arrives about every 4 seconds, and every language has to be done before the next one.
 
-These speeds are estimates. Test on your own computer before a Sunday: start a session, play the demo sermon, and watch the transcript.
+What we measured with `translategemma:4b` on real sermon sentences (December 2026):
+
+| Computer | Time per sentence | Keeps up with |
+|---|---|---|
+| Mac with Apple M4 Pro | 0.4 s for 1 language, 2.2 s for 5 | 5 languages, with room to spare |
+| Same Mac, processor only (no graphics) | 1.3 to 3.3 s per language | 1 language, maybe 2 |
+
+A typical church Windows laptop without a graphics card is slower than that Mac's processor, so plan on **one language**. If translations fall behind, offer fewer languages, or use Option 1 for the service. Test on your own computer before a Sunday: start a session, play the demo sermon, and watch the transcript.
 
 ## Option 3: Pay per use
 
@@ -59,7 +64,8 @@ Every provider bills per use, so you only pay for the services you translate. Mo
 ## Languages: what to expect
 
 - Arabic, Farsi, Polish, Romanian, Portuguese, Spanish, French, Ukrainian, Italian and Chinese are all handled well by the recommended models.
-- **Yoruba** is supported, but no one publishes reliable quality figures for it. Ask a Yoruba speaker in your congregation to check before you rely on it.
+- **Yoruba:** `translategemma:4b` **cannot** translate into Yoruba. In our test it produced gibberish in other alphabets. Pentecost spots this and shows nothing rather than nonsense. For Yoruba, use a cloud option and ask a Yoruba speaker to check it before you rely on it.
+- Small models also take liberties. In our test, `translategemma:4b` sometimes added a phrase that wasn't said, wrote "Isus" (Jesus) where "Hristos" (Christ) was meant, or kept a word like "Grace" untranslated as if it were a name. It translates each sentence on its own, without the surrounding sentences or your list of words to keep.
 - Whatever you choose, **ask native speakers to read along for the first few services** and tell you what sounds wrong. Add names and church words to **Keep these words as they are**.
 
 ## Models to avoid

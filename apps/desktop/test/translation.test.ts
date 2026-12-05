@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import type { Caption } from '@pentecost/protocol'
 import { Pipeline } from '../src/main/pipeline.ts'
 import { outputSchema, parseTranslations, userMessage } from '../src/main/translation/prompt.ts'
+import { looksLikeLanguage } from '../src/main/translation/script-check.ts'
 import type { TranslationRequest, Translations, Translator } from '../src/main/translation/types.ts'
 
 describe('prompt', () => {
@@ -55,7 +56,7 @@ function setup(translator: Translator, targets = ['ar', 'pl']) {
 
 describe('pipeline', () => {
   it('translates each sentence once for all languages and passes context', async () => {
-    const t = new FakeTranslator((req) => Object.fromEntries(req.targets.map((l) => [l, `${l}:${req.text}`])))
+    const t = new FakeTranslator((req) => Object.fromEntries(req.targets.map((l) => [l, l === 'ar' ? `ترجمة ${req.text.length}` : `${l}:${req.text}`])))
     const { pipeline, published, results } = setup(t)
     pipeline.partial('First')
     await pipeline.final('First sentence.')
@@ -86,7 +87,7 @@ describe('pipeline', () => {
     const { pipeline, published, results } = setup(t)
     await pipeline.final('Um.')
     assert.deepEqual(published.map((c) => c.lang), ['en'])
-    assert.match(results[0]!.message, /pl/)
+    assert.match(results[0]!.message, /Polski/)
   })
 
   it('reports translator failures without throwing', async () => {
@@ -103,5 +104,27 @@ describe('pipeline', () => {
     const { pipeline } = setup(t, ['en', 'pl'])
     await pipeline.final('Hello.')
     assert.deepEqual(t.calls[0]!.targets, ['pl'])
+  })
+})
+
+describe('wrong-script check', () => {
+  it('accepts real translations, including names in Latin letters inside Arabic', () => {
+    assert.equal(looksLikeLanguage('نعمة الله تجدنا حيث نحن.', 'ar'), true)
+    assert.equal(looksLikeLanguage('قال Pastor Adé إن نعمة الله تجدنا', 'ar'), true)
+    assert.equal(looksLikeLanguage('Ọlọ́run fẹ́ràn wa.', 'yo'), true)
+    assert.equal(looksLikeLanguage('Łaska Boża znajduje nas.', 'pl'), true)
+  })
+
+  it('rejects gibberish in the wrong script (real TranslateGemma 4B output for Yoruba)', () => {
+    assert.equal(looksLikeLanguage('恩ของพระเจ้า भेट्टා לנו जहाँ हामी छ, र यसले कहँकत पनि हामीलाई नछोৱे।', 'yo'), false)
+    assert.equal(looksLikeLanguage('God’s grace finds us where we are.', 'ar'), false)
+  })
+
+  it('holds back wrong-script translations and tells the operator', async () => {
+    const t = new FakeTranslator(() => ({ ar: 'نعمة الله', yo: 'कृपया, मला योहन' }))
+    const { pipeline, published, results } = setup(t, ['ar', 'yo'])
+    await pipeline.final('Grace.')
+    assert.deepEqual(published.map((c) => c.lang), ['en', 'ar'])
+    assert.match(results[0]!.message, /can't translate into Yorùbá/)
   })
 })

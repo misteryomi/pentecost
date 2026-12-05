@@ -6,7 +6,7 @@ export const OLLAMA_CLOUD_URL = 'https://ollama.com'
 
 /** Models we suggest downloading for use on the laptop, best first. */
 export const RECOMMENDED_OLLAMA_MODELS = [
-  { tag: 'translategemma:4b', size: '3.3 GB', note: 'Recommended. Made for translation; fine on most laptops.' },
+  { tag: 'translategemma:4b', size: '3.3 GB', note: 'Recommended. Made for translation; fine on most laptops. Cannot do Yoruba.' },
   { tag: 'translategemma:12b', size: '8.1 GB', note: 'Better translations. Needs 16 GB of memory; best on a Mac with Apple silicon.' },
   { tag: 'gemma4:e4b', size: 'about 7 GB', note: 'General model; translates all languages in one go. Needs 12 GB of memory.' },
 ] as const
