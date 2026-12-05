@@ -6,6 +6,7 @@ describe('word error rate', () => {
   it('ignores case, punctuation and how numbers are written', () => {
     assert.deepEqual(normalize('By grace are ye saved, Eph. 2:8!'), ['by', 'grace', 'are', 'ye', 'saved', 'eph', 'two', 'eight'])
     assert.equal(wordErrorRate('God’s grace.', "god's GRACE").wer, 0)
+    assert.equal(wordErrorRate('so we go', 'so um we uh go').wer, 0)
     assert.equal(wordErrorRate('His favour and our Saviour’s love', 'his favor and our savior’s love').wer, 0)
   })
 

@@ -33,9 +33,12 @@ export function normalize(text: string): string[] {
     .replace(/[^\p{L}\p{N}' ]+/gu, ' ')
     .replace(/(^|\s)'+|'+(\s|$)/g, ' ')
     .split(/\s+/)
-    .filter(Boolean)
+    .filter((w) => w && !FILLERS.has(w))
     .map((w) => NUMBER_WORDS[w] ?? BRITISH[w.replace(/'s$/, '')]?.concat(w.endsWith("'s") ? "'s" : '') ?? w)
 }
+
+/** Hesitations: transcripts usually leave them out, and they don't change the meaning. */
+const FILLERS = new Set(['um', 'uh', 'umm', 'uhm', 'er', 'erm', 'ah', 'eh', 'hmm', 'mm', 'mhm'])
 
 /** British spellings as American ones, so either spelling counts as right. */
 const BRITISH: Record<string, string> = Object.fromEntries(
