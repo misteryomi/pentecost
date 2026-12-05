@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, session, shell, systemPreferences } from 'electron'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
@@ -11,6 +11,8 @@ import { Pipeline } from './pipeline.ts'
 import { RelayPublisher } from './publisher.ts'
 import { SecretStore } from './secrets.ts'
 import { SettingsStore } from './settings.ts'
+import { SpeechInput } from './speech/input.ts'
+import { SpeechModel, speechSupported } from './speech/model.ts'
 import { PROVIDERS, createTranslator, listModels, suggestModel } from './translation/providers.ts'
 import { FixtureTranslator, type Translator } from './translation/types.ts'
 
@@ -22,6 +24,9 @@ let settings: SettingsStore
 let secrets: SecretStore
 let publisher: RelayPublisher | null = null
 let localRelay: Relay | null = null
+let speechModel: SpeechModel
+let speech: SpeechInput
+let modelDownload: AbortController | null = null
 
 const demoTranslator = new FixtureTranslator(demoTranslationTable())
 let translator: Translator = demoTranslator
@@ -36,6 +41,7 @@ const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncryp
   totalListeners: 0,
   models: [],
   translationError: null,
+  speech: { supported: speechSupported(), model: 'missing', progress: null, starting: false, listening: false, error: null },
 }
 
 const pipeline = new Pipeline({
@@ -199,6 +205,7 @@ async function startSession(): Promise<AppState> {
 
 async function stopSession(): Promise<AppState> {
   demo.stop()
+  await stopListening()
   publisher?.stop()
   publisher?.removeAllListeners()
   publisher = null
@@ -225,10 +232,25 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.startSession, () => startSession())
   ipcMain.handle(IPC.stopSession, () => stopSession())
-  ipcMain.handle(IPC.setDemo, (_e, on: boolean) => {
-    if (on && state.sessionOn) demo.start()
-    else demo.stop()
+  ipcMain.handle(IPC.setDemo, async (_e, on: boolean) => {
+    if (on && state.sessionOn) {
+      await stopListening() // one source at a time
+      demo.start()
+    } else demo.stop()
     return pushState()
+  })
+  ipcMain.handle(IPC.downloadSpeechModel, () => downloadSpeechModel())
+  ipcMain.handle(IPC.cancelSpeechModel, () => {
+    modelDownload?.abort()
+    return snapshot()
+  })
+  ipcMain.handle(IPC.startListening, () => startListening())
+  ipcMain.handle(IPC.stopListening, async () => {
+    await stopListening()
+    return pushState()
+  })
+  ipcMain.on(IPC.audio, (_e, pcm: ArrayBuffer) => {
+    if (pcm instanceof ArrayBuffer || ArrayBuffer.isView(pcm)) speech.push(new Uint8Array(pcm as ArrayBuffer))
   })
   ipcMain.handle(IPC.openJoinUrl, () => {
     if (state.joinUrl) void shell.openExternal(state.joinUrl)
@@ -277,8 +299,83 @@ function sanitize(patch: Partial<Settings>): Partial<Settings> {
   if (typeof patch.provider === 'string' && PROVIDERS.some((p) => p.id === patch.provider)) out.provider = patch.provider
   if (typeof patch.model === 'string') out.model = patch.model.slice(0, 200)
   if (typeof patch.ollamaUrl === 'string' && /^https?:\/\//.test(patch.ollamaUrl.trim())) out.ollamaUrl = patch.ollamaUrl.trim()
+  if (typeof patch.audioDevice === 'string') out.audioDevice = patch.audioDevice.slice(0, 300)
   if (Array.isArray(patch.keep)) out.keep = patch.keep.filter((k) => typeof k === 'string').map((k) => k.slice(0, 80)).slice(0, 100)
   return out
+}
+
+// ---- speech
+
+async function downloadSpeechModel(): Promise<AppState> {
+  if (modelDownload || speechModel.isReady() || !state.speech.supported) return snapshot()
+  modelDownload = new AbortController()
+  Object.assign(state.speech, { model: 'downloading', progress: { done: 0, total: 1 }, error: null })
+  pushState()
+  try {
+    await speechModel.download((progress) => {
+      state.speech.progress = progress
+      pushState()
+    }, modelDownload.signal)
+    Object.assign(state.speech, { model: 'ready', progress: null })
+  } catch (error) {
+    const aborted = (error as Error).name === 'AbortError'
+    Object.assign(state.speech, { model: 'missing', progress: null, error: aborted ? null : `Download failed: ${(error as Error).message}` })
+  } finally {
+    modelDownload = null
+  }
+  return pushState()
+}
+
+async function startListening(): Promise<AppState> {
+  if (!state.sessionOn || speech.listening || state.speech.starting || state.speech.model !== 'ready') return snapshot()
+  demo.stop()
+  if (process.platform === 'darwin' && !(await systemPreferences.askForMediaAccess('microphone'))) {
+    state.speech.error = 'Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone.'
+    return pushState()
+  }
+  Object.assign(state.speech, { starting: true, error: null })
+  pushState()
+  try {
+    await speech.start(settings.value.source)
+    state.speech.listening = true
+  } catch (error) {
+    state.speech.error = (error as Error).message
+  } finally {
+    state.speech.starting = false
+  }
+  // The window starts the microphone when it sees listening = true.
+  return pushState()
+}
+
+async function stopListening(): Promise<void> {
+  if (!state.speech.listening && !speech.listening) return
+  state.speech.listening = false
+  pushState() // the window stops the microphone first
+  await speech.stop()
+}
+
+function setupSpeech(): void {
+  speechModel = new SpeechModel(join(app.getPath('userData'), 'models', 'nemotron-3.5-streaming'))
+  speech = new SpeechInput(join(__dirname, 'speech-worker.cjs'), speechModel)
+  if (speechModel.isReady()) state.speech.model = 'ready'
+  speech.on('partial', (text) => {
+    if (text) pipeline.partial(text)
+  })
+  speech.on('final', (text) => void pipeline.final(text))
+  speech.on('failed', (message) => {
+    Object.assign(state.speech, { listening: false, error: message })
+    pushState()
+  })
+}
+
+/** Only this app's own page may use the microphone. */
+function setupPermissions(): void {
+  const ours = (url: string) => url.startsWith('file://')
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const audioOnly = permission === 'media' && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === 'audio')
+    callback(Boolean(audioOnly && ours(webContents.getURL())))
+  })
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permission === 'media' && ours(origin))
 }
 
 function createWindow(): void {
@@ -310,6 +407,8 @@ app.whenReady().then(() => {
   secrets = new SecretStore(join(app.getPath('userData'), 'secrets.json'))
   rebuildTranslator()
   void refreshModels()
+  setupSpeech()
+  setupPermissions()
   registerIpc()
   createWindow()
   app.on('activate', () => {

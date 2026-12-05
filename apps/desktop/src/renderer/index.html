@@ -16,6 +16,7 @@
       <span id="status" class="pill" role="status"></span>
       <div class="spacer"></div>
       <button id="demo" type="button" class="secondary" disabled>Play demo sermon</button>
+      <button id="listen" type="button" class="secondary" disabled>Start listening</button>
       <button id="session" type="button" class="primary">Start session</button>
     </header>
 
@@ -26,6 +27,13 @@
         <input id="church" type="text" autocomplete="off" />
         <label for="title">Service</label>
         <input id="title" type="text" autocomplete="off" />
+
+        <h2>Sound in</h2>
+        <label for="device">Input</label>
+        <select id="device"><option value="">System default</option></select>
+        <div class="meter" aria-hidden="true"><div id="meter-fill"></div></div>
+        <div id="speech-model" class="stack"></div>
+        <p id="speech-error" class="error-text" role="alert" hidden></p>
 
         <h2>Languages offered</h2>
         <div id="languages" class="chips"></div>

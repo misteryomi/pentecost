@@ -88,3 +88,8 @@ a { color: var(--accent); }
 /* The settings column scrolls; don't let flexbox squash its fields to fit. */
 .settings > *, .join > * { flex-shrink: 0; }
 .row button { white-space: nowrap; padding: 0 10px; }
+.meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 4px 0 6px; }
+#meter-fill { height: 100%; width: 0; background: var(--ok); transition: width 80ms linear; }
+.progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); }
+.primary.listening, .secondary.listening { background: #2a1416; color: var(--live); border-color: #5a2a2d; }

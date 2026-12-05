@@ -3,7 +3,7 @@
 Free, open-source live translation for churches. The mixer feeds a desktop app, which turns speech into text and translates it. People scan a QR code, pick a language, and **read or listen** on their own phone in the browser. No app install and no account.
 
 UI mock: `docs/mocks/index.html` (open in a browser)
-Status: v0.1 built (2026-12-05): demo sermon → relay → phones. See README.md.
+Status: v0.2 built (2026-12-05): live speech-to-text on the laptop and AI translation with the church's key. See README.md.
 
 ---
 

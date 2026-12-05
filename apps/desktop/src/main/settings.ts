@@ -19,6 +19,7 @@ export function defaultSettings(): Settings {
     model: '',
     ollamaUrl: 'http://127.0.0.1:11434',
     keep: [],
+    audioDevice: '',
   }
 }
 

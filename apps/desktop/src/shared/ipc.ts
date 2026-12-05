@@ -25,6 +25,18 @@ export interface Settings {
   ollamaUrl: string
   /** Names and church words to keep untranslated. */
   keep: string[]
+  /** Microphone or sound-card input ('' = the system default). */
+  audioDevice: string
+}
+
+export interface SpeechState {
+  /** false on computers the speech engine doesn't run on (e.g. Intel Macs). */
+  supported: boolean
+  model: 'missing' | 'downloading' | 'ready'
+  progress: { done: number; total: number } | null
+  starting: boolean
+  listening: boolean
+  error: string | null
 }
 
 export interface ProviderState {
@@ -58,6 +70,7 @@ export interface AppState {
   keysEncrypted: boolean
   /** The latest translation problem, cleared when translation works again. */
   translationError: string | null
+  speech: SpeechState
 }
 
 export type AppEvent = { type: 'state'; state: AppState } | { type: 'caption'; caption: Caption }
@@ -75,6 +88,12 @@ export interface Api {
   saveKey(provider: ProviderId, key: string): Promise<{ ok: boolean; error?: string }>
   removeKey(provider: ProviderId): Promise<AppState>
   refreshModels(): Promise<{ ok: boolean; error?: string }>
+  downloadSpeechModel(): Promise<AppState>
+  cancelSpeechModel(): Promise<AppState>
+  startListening(): Promise<AppState>
+  stopListening(): Promise<AppState>
+  /** 16 kHz mono 16-bit PCM from the microphone. */
+  sendAudio(pcm: ArrayBuffer): void
   onEvent(listener: (event: AppEvent) => void): () => void
 }
 
@@ -89,5 +108,10 @@ export const IPC = {
   saveKey: 'pentecost:save-key',
   removeKey: 'pentecost:remove-key',
   refreshModels: 'pentecost:refresh-models',
+  downloadSpeechModel: 'pentecost:download-speech-model',
+  cancelSpeechModel: 'pentecost:cancel-speech-model',
+  startListening: 'pentecost:start-listening',
+  stopListening: 'pentecost:stop-listening',
+  audio: 'pentecost:audio',
   event: 'pentecost:event',
 } as const
