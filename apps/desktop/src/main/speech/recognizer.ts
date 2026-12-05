@@ -1,4 +1,4 @@
-import { SentenceSegmenter, type SegmenterEvent } from './segmenter.ts'
+import { SentenceSegmenter, type SegmenterEvent, type SegmenterOptions } from './segmenter.ts'
 
 export const SAMPLE_RATE = 16000
 /** Nemotron streaming emits one decoder step per 80 ms. */
@@ -24,7 +24,7 @@ type Native = any
 export class StreamingRecognizer {
   private recognizer: Native
   private stream: Native
-  private segmenter = new SentenceSegmenter({ framesPerSecond: FRAMES_PER_SECOND })
+  private segmenter: SentenceSegmenter
 
   constructor(
     sherpa: Native,
@@ -32,7 +32,9 @@ export class StreamingRecognizer {
     private readonly language: string | undefined,
     threads: number,
     private readonly onEvent: (e: SegmenterEvent) => void,
+    tuning: Omit<SegmenterOptions, 'framesPerSecond'> = {},
   ) {
+    this.segmenter = new SentenceSegmenter({ ...tuning, framesPerSecond: FRAMES_PER_SECOND })
     this.recognizer = new sherpa.OnlineRecognizer({
       featConfig: { sampleRate: SAMPLE_RATE, featureDim: 128 },
       modelConfig: {

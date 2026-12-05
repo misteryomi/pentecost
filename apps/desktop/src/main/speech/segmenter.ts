@@ -5,11 +5,13 @@
  * have passed with no new token ("trailing blanks"). A streaming transducer only ever adds to
  * that text, so everything before `consumed` has already been handed out.
  *
- * A sentence is finished when:
+ * Streaming recognizers add little punctuation to live speech (on real sermon recordings
+ * only ~15% of sentences ended in a full stop), so pauses do most of the work. A sentence is
+ * finished when:
  * - it ends in . ? ! and the speaker has started the next word, or
- * - the speaker pauses (enough blank frames), or
- * - it runs too long without punctuation (it is cut at a comma or word boundary, so
- *   listeners never wait long).
+ * - the speaker pauses, unless it is only a few words (those wait to join what follows), or
+ * - it is getting long and the speaker takes a short breath between phrases, or
+ * - it is far too long: then it is cut at a comma or word boundary, so listeners never wait long.
  */
 
 export interface SegmenterOptions {
@@ -17,8 +19,16 @@ export interface SegmenterOptions {
   framesPerSecond: number
   /** Silence that ends a sentence. */
   pauseSeconds?: number
-  /** Cut a sentence with no punctuation after this many words. */
-  maxWords?: number
+  /** A breath between phrases: enough to cut a sentence that is already long. */
+  breathSeconds?: number
+  /** From this many words, cut at the next breath. */
+  softMaxWords?: number
+  /** At this many words, cut at once. */
+  hardMaxWords?: number
+  /** Shorter fragments wait for more words, unless the pause is long. */
+  minWords?: number
+  /** A pause this long ends even a short fragment. */
+  longPauseSeconds?: number
   /** Reset the recognizer after this much text, at the next pause, to keep it fast. */
   resetAfterChars?: number
 }
@@ -35,17 +45,27 @@ export interface SegmenterResult {
 
 const SENTENCE_END = /[.?!…。؟！？]["'”’)\]]*(?=\s)/g
 const HAS_WORDS = /[\p{L}\p{N}]/u
+const LEADING_PUNCTUATION = /^[\s,.;:،؛!?…-]+/u
 
 export class SentenceSegmenter {
   private consumed = 0
   private lastPartial = ''
   private readonly pauseBlanks: number
-  private readonly maxWords: number
+  private readonly breathBlanks: number
+  private readonly longPauseBlanks: number
+  private readonly softMaxWords: number
+  private readonly hardMaxWords: number
+  private readonly minWords: number
   private readonly resetAfterChars: number
 
   constructor(opts: SegmenterOptions) {
-    this.pauseBlanks = Math.round((opts.pauseSeconds ?? 0.8) * opts.framesPerSecond)
-    this.maxWords = opts.maxWords ?? 32
+    const frames = (seconds: number) => Math.max(1, Math.round(seconds * opts.framesPerSecond))
+    this.pauseBlanks = frames(opts.pauseSeconds ?? 0.6)
+    this.breathBlanks = frames(opts.breathSeconds ?? 0.25)
+    this.longPauseBlanks = frames(opts.longPauseSeconds ?? 1.5)
+    this.softMaxWords = opts.softMaxWords ?? 14
+    this.hardMaxWords = opts.hardMaxWords ?? 26
+    this.minWords = opts.minWords ?? 4
     this.resetAfterChars = opts.resetAfterChars ?? 1500
   }
 
@@ -64,18 +84,24 @@ export class SentenceSegmenter {
       pending = text.slice(this.consumed)
     }
 
-    // 2. A pause ends whatever is left.
+    // 2. A pause ends whatever is left, unless it is a short fragment and the pause is short.
+    const wordCount = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
     const paused = trailingBlanks >= this.pauseBlanks
-    if (paused && pending.trim()) {
+    const finished = /[.?!…。؟！？]["'”’)\]]*\s*$/.test(pending)
+    const fragment = !finished && wordCount(pending) < this.minWords && trailingBlanks < this.longPauseBlanks
+    if (paused && pending.trim() && !fragment) {
       this.emitFinals(pending, events)
       this.consumed = text.length
       pending = ''
     }
 
-    // 3. Too long without punctuation: cut at a comma or the last settled word.
-    const words = pending.trim().split(/\s+/).filter(Boolean)
-    if (!paused && words.length > this.maxWords && trailingBlanks >= 1) {
-      const cut = cutPoint(pending)
+    // 3. Getting long: cut at a breath between phrases (preferably after a comma).
+    const words = wordCount(pending)
+    if (!paused && words >= this.softMaxWords && trailingBlanks >= this.breathBlanks) {
+      // Never take the last word: the recognizer writes words in pieces and may pause between
+      // them ("sinn" … "ers"), so it can still grow.
+      const comma = commaCut(pending)
+      const cut = comma > 0 ? comma : lastWordCut(pending)
       if (cut > 0) {
         this.emitFinals(pending.slice(0, cut), events)
         this.consumed += cut
@@ -83,14 +109,25 @@ export class SentenceSegmenter {
       }
     }
 
-    // 4. What is being said right now.
+    // 4. Far too long: cut now, at a comma or the last settled word.
+    if (!paused && wordCount(pending) >= this.hardMaxWords && trailingBlanks >= 1) {
+      const comma = commaCut(pending)
+      const cut = comma > 0 ? comma : lastWordCut(pending)
+      if (cut > 0) {
+        this.emitFinals(pending.slice(0, cut), events)
+        this.consumed += cut
+        pending = text.slice(this.consumed)
+      }
+    }
+
+    // 5. What is being said right now.
     const partial = pending.trim()
     if (partial !== this.lastPartial) {
       this.lastPartial = partial
       events.push({ type: 'partial', text: partial })
     }
 
-    // 5. Start fresh at a pause once the text is long, or when the decoder is stuck repeating itself.
+    // 6. Start fresh at a pause once the text is long, or when the decoder is stuck repeating itself.
     const looping = findRepeatedTail(text) >= 0
     const reset = (paused && !pending && text.length > this.resetAfterChars) || looping
     if (reset) {
@@ -117,8 +154,10 @@ export class SentenceSegmenter {
   private emitFinals(chunk: string, events: SegmenterEvent[]): void {
     // Several sentences can finish at once (e.g. after a short pause): send them one by one.
     const add = (sentence: string) => {
-      // Punctuation that arrives after a pause already ended the sentence is not a sentence.
-      if (HAS_WORDS.test(sentence)) events.push({ type: 'final', text: sentence })
+      // Punctuation that arrives after a pause already ended the sentence is not a sentence,
+      // and a sentence never starts with a stray comma.
+      const clean = sentence.replace(LEADING_PUNCTUATION, '')
+      if (HAS_WORDS.test(clean)) events.push({ type: 'final', text: clean })
     }
     let start = 0
     for (const match of chunk.matchAll(SENTENCE_END)) {
@@ -130,10 +169,14 @@ export class SentenceSegmenter {
   }
 }
 
-/** Where to cut a long run of words: after the last comma-like mark, else before the last word. */
-function cutPoint(pending: string): number {
+/** After the last comma-like mark, if it isn't too near the start; else -1. */
+function commaCut(pending: string): number {
   const comma = Math.max(pending.lastIndexOf(', '), pending.lastIndexOf('; '), pending.lastIndexOf(': '), pending.lastIndexOf('، '))
-  if (comma > pending.length / 3) return comma + 1
+  return comma > pending.length / 3 ? comma + 1 : -1
+}
+
+/** Before the last word, which may still be changing. */
+function lastWordCut(pending: string): number {
   const lastSpace = pending.trimEnd().lastIndexOf(' ')
   return lastSpace > 0 ? lastSpace : -1
 }

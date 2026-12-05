@@ -28,10 +28,10 @@ describe('sentence segmenter', () => {
 
   it('finishes a sentence when the speaker pauses, punctuation or not', () => {
     const seg = new SentenceSegmenter({ framesPerSecond: 12.5, pauseSeconds: 0.8 })
-    speak(seg, 'let us pray')
-    assert.deepEqual(finals(seg.update('let us pray', 5).events), [], 'short gap is not a pause')
-    const events = seg.update('let us pray', 10).events
-    assert.deepEqual(finals(events), ['let us pray'])
+    speak(seg, 'and now let us pray')
+    assert.deepEqual(finals(seg.update('and now let us pray', 5).events), [], 'short gap is not a pause')
+    const events = seg.update('and now let us pray', 10).events
+    assert.deepEqual(finals(events), ['and now let us pray'])
     assert.equal(partial(events), '')
   })
 
@@ -42,7 +42,7 @@ describe('sentence segmenter', () => {
   })
 
   it('cuts a long sentence without punctuation at a comma', () => {
-    const seg = new SentenceSegmenter({ framesPerSecond: 12.5, maxWords: 10 })
+    const seg = new SentenceSegmenter({ framesPerSecond: 12.5, softMaxWords: 100, hardMaxWords: 10 })
     const text = 'and when we come to him with everything we carry, he does not turn us away but he'
     const events = seg.update(text, 1).events
     assert.deepEqual(finals(events), ['and when we come to him with everything we carry,'])
@@ -61,6 +61,31 @@ describe('sentence segmenter', () => {
     const seg = new SentenceSegmenter({ framesPerSecond: 12.5 })
     assert.deepEqual(finals(seg.update('هل تؤمن؟ نعم', 0).events), ['هل تؤمن؟'])
     assert.deepEqual(finals(seg.flush('هل تؤمن؟ نعم')), ['نعم'])
+  })
+
+  it('holds a short fragment until more words come, unless the pause is long', () => {
+    const seg = new SentenceSegmenter({ framesPerSecond: 12.5 })
+    assert.deepEqual(finals(seg.update('by grace', 10).events), [], 'two words and a normal pause: wait')
+    assert.deepEqual(finals(seg.update('by grace then are ye saved', 10).events), ['by grace then are ye saved'])
+    assert.deepEqual(finals(seg.update('by grace then are ye saved Amen', 20).events), ['Amen'], 'a long pause ends even one word')
+  })
+
+  it('cuts a long sentence at the next breath between phrases', () => {
+    const seg = new SentenceSegmenter({ framesPerSecond: 12.5, softMaxWords: 8 })
+    const text = 'it was free grace that formed man of the dust and breathed'
+    assert.deepEqual(finals(seg.update(text, 1).events), [], 'still talking')
+    const events = seg.update(text, 3).events
+    assert.deepEqual(finals(events), ['it was free grace that formed man of the dust and'], 'a breath')
+    assert.equal(partial(events), 'breathed', 'the last word may still be growing, so it waits')
+    // "sinn" + pause + "ers" stays one word.
+    const seg2 = new SentenceSegmenter({ framesPerSecond: 12.5, softMaxWords: 8 })
+    seg2.update('while we were yet sinners and he was not ashamed of sinn', 3)
+    assert.equal(partial(seg2.update('while we were yet sinners and he was not ashamed of sinners Christ', 0).events), 'sinners Christ')
+  })
+
+  it('never starts a sentence with stray punctuation', () => {
+    const seg = new SentenceSegmenter({ framesPerSecond: 12.5 })
+    assert.deepEqual(finals(seg.update(', were they ever so many or holy?', 12).events), ['were they ever so many or holy?'])
   })
 
   it('ignores punctuation that arrives after a pause already ended the sentence', () => {
