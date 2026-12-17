@@ -53,6 +53,8 @@ jobs:
           node scripts/build.mjs && npx electron-builder ${{ matrix.target }} --publish never $extra
         env:
           # Unsigned until certificates are added as repository secrets (see docs/releasing.md).
+          # Sign pull-request builds too, so their DMG can be tried before a release.
+          CSC_FOR_PULL_REQUEST: 'true'
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CERT_P12 && 'true' || 'false' }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}

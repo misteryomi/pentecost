@@ -481,11 +481,22 @@ async function selfTest(wavPath: string): Promise<void> {
     out(`listener page: ${existsSync(join(LISTENER_DIST, 'index.html')) ? 'found' : 'MISSING'} (${LISTENER_DIST})`)
     if (!speechModel.isReady()) throw new Error('speech model not downloaded')
     const heard: string[] = []
+    const t0 = Date.now()
+    const at = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`
     speech.on('final', (t) => heard.push(t))
+    speech.on('partial', (t) => t && out(`${at()} partial: ${t}`))
+    // The same path as the app: load in advance, then start (which reuses the loaded model).
+    await speech.preload('en', ['Pastor Ade'])
+    out(`${at()} model loaded`)
     await speech.start('en', ['Pastor Ade'])
     const wav = readFileSync(wavPath)
     const data = wav.subarray(wav.indexOf(Buffer.from('data')) + 8)
-    for (let i = 0; i < data.length; i += 3200) speech.push(new Uint8Array(data.subarray(i, i + 3200)))
+    // 100 ms chunks at real speed, as the microphone sends them.
+    for (let i = 0; i < data.length; i += 3200) {
+      speech.push(new Uint8Array(data.subarray(i, i + 3200)))
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    out(`${at()} audio finished`)
     await speech.stop()
     for (const t of heard) out(`heard: ${t}`)
     app.exit(heard.length ? 0 : 1)
