@@ -220,7 +220,7 @@ async function startSession(): Promise<AppState> {
     }
   } catch (error) {
     const message = (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
-      ? `Port ${s.localPort} is already in use. Close the other program or change the port.`
+      ? `Port ${s.localPort} is already in use. Is Pentecost already open in another window? Close the other copy, then click Try again.`
       : s.mode === 'internet'
         ? 'Enter the relay address, for example https://relay.example.org'
         : (error as Error).message
@@ -269,6 +269,8 @@ function registerIpc(): void {
     const translatorChanged = before.provider !== next.provider || before.model !== next.model || before.ollamaUrl !== next.ollamaUrl
     if (translatorChanged) rebuildTranslator()
     if (before.provider !== next.provider || before.ollamaUrl !== next.ollamaUrl) void refreshModels()
+    const speechChanged = before.source !== next.source || before.boostChurchWords !== next.boostChurchWords || before.keep.join('\n') !== next.keep.join('\n')
+    if (speechChanged) preloadSpeech()
     if (state.sessionOn) {
       const deliveryChanged = before.mode !== next.mode || before.relayUrl !== next.relayUrl || before.localPort !== next.localPort
       if (deliveryChanged) return stopSession().then(startSession)
@@ -369,6 +371,7 @@ async function downloadSpeechModel(): Promise<AppState> {
       pushState()
     }, modelDownload.signal)
     Object.assign(state.speech, { model: 'ready', progress: null })
+    preloadSpeech()
   } catch (error) {
     const aborted = (error as Error).name === 'AbortError'
     Object.assign(state.speech, { model: 'missing', progress: null, error: aborted ? null : `Download failed: ${(error as Error).message}` })
@@ -376,6 +379,17 @@ async function downloadSpeechModel(): Promise<AppState> {
     modelDownload = null
   }
   return pushState()
+}
+
+/** What the recognizer listens for, from the settings. */
+function speechSettings(): [language: string, churchWords: string[] | null] {
+  const s = settings.value
+  return [s.source, s.boostChurchWords ? s.keep : null]
+}
+
+/** Load the speech model ahead of time, so Start listening hears the very first words. */
+function preloadSpeech(): void {
+  if (state.speech.model === 'ready' && !state.speech.listening && !state.speech.starting) void speech.preload(...speechSettings())
 }
 
 async function startListening(): Promise<AppState> {
@@ -388,7 +402,7 @@ async function startListening(): Promise<AppState> {
   Object.assign(state.speech, { starting: true, error: null })
   pushState()
   try {
-    await speech.start(settings.value.source, settings.value.boostChurchWords ? settings.value.keep : null)
+    await speech.start(...speechSettings())
     state.speech.listening = true
   } catch (error) {
     state.speech.error = (error as Error).message
@@ -404,12 +418,14 @@ async function stopListening(): Promise<void> {
   state.speech.listening = false
   pushState() // the window stops the microphone first
   await speech.stop()
+  preloadSpeech() // ready for the next Start listening
 }
 
 function setupSpeech(): void {
   speechModel = new SpeechModel(join(app.getPath('userData'), 'models', 'nemotron-3.5-streaming'))
   speech = new SpeechInput(join(__dirname, 'speech-worker.cjs'), speechModel, join(app.getPath('userData'), 'hotwords.txt'))
   if (speechModel.isReady()) state.speech.model = 'ready'
+  preloadSpeech()
   speech.on('partial', (text) => {
     if (text) pipeline.partial(text)
   })
@@ -479,6 +495,14 @@ async function selfTest(wavPath: string): Promise<void> {
   }
 }
 
+// One copy at a time: a second copy couldn't serve phones on the same port.
+if (!process.env.PENTECOST_SELFTEST_WAV && !app.requestSingleInstanceLock()) app.quit()
+app.on('second-instance', () => {
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+})
+
 app.whenReady().then(() => {
   settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
   if (process.env.PENTECOST_SELFTEST_WAV) {
@@ -496,6 +520,8 @@ app.whenReady().then(() => {
   void detectOllama()
   registerIpc()
   createWindow()
+  // The session runs whenever the app is open: phones can join straight away.
+  void startSession()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
