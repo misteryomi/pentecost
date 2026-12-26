@@ -40,6 +40,9 @@ const els = {
   modelRow: $('model-row'),
   model: $<HTMLSelectElement>('model'),
   translationError: $('translation-error'),
+  setupNotice: $('setup-notice'),
+  setupNoticeText: $('setup-notice-text'),
+  setupTranslation: $<HTMLButtonElement>('setup-translation'),
   keep: $<HTMLInputElement>('keep'),
   relayRow: $('relay-url-row'),
   relayUrl: $<HTMLInputElement>('relay-url'),
@@ -87,8 +90,8 @@ function render(next: AppState): void {
   els.status.textContent = next.relay === 'error' && next.relayDetail ? next.relayDetail : STATUS_TEXT[next.relay]
   els.status.className = `pill ${next.relay === 'live' ? 'live' : next.relay === 'error' ? 'error' : next.relay === 'off' ? '' : 'warn'}`
 
-  els.session.textContent = next.sessionOn ? 'End session' : 'Start session'
-  els.session.classList.toggle('stop', next.sessionOn)
+  // The session starts with the app; the button only appears if starting it failed.
+  els.session.hidden = next.sessionOn
   els.demo.disabled = !next.sessionOn
   els.demo.textContent = next.demo ? 'Stop demo sermon' : 'Play demo sermon'
 
@@ -138,7 +141,12 @@ function renderTranslation(next: AppState): void {
   )
   els.provider.value = s.provider
   els.providerNote.textContent = info?.note ?? ''
-  els.languagesHint.textContent = s.provider === 'demo' ? 'The demo only has translations for these languages. Connect an AI provider for more.' : ''
+  els.languagesHint.textContent = next.canTranslate ? '' : 'The demo only has translations for these languages. Set up translation for more.'
+
+  els.setupNotice.hidden = next.canTranslate
+  els.setupNoticeText.textContent = `Translation isn’t set up yet, so phones will only show what is said, not a translation. ${
+    s.provider === 'ollama' ? 'Finish setting up Ollama under Translation.' : info?.needsKey && !info.hasKey ? `Add your key for ${info.name}.` : info?.needsKey ? 'Your key is saved, but no model is chosen. Check the internet connection.' : 'Add a free Google key.'
+  }`
 
   els.keyRow.hidden = !info?.needsKey
   if (info?.needsKey) {
@@ -234,7 +242,7 @@ function renderSpeech(next: AppState): void {
   els.listen.disabled = !next.sessionOn || sp.model !== 'ready' || sp.starting
   els.listen.textContent = sp.starting ? 'Starting…' : sp.listening ? 'Stop listening' : 'Start listening'
   els.listen.classList.toggle('listening', sp.listening)
-  els.listen.title = sp.model !== 'ready' ? 'Download the speech model first (Sound in).' : !next.sessionOn ? 'Start a session first.' : ''
+  els.listen.title = sp.model !== 'ready' ? 'Download the speech model first (Sound in).' : !next.sessionOn ? 'Phones can’t connect yet. See the message at the top.' : ''
 
   if (!sp.supported) {
     els.speechModel.replaceChildren(el('p', { className: 'hint' }, 'Speech recognition does not run on this computer yet (Intel Macs are not supported). The demo sermon still works.'))
@@ -339,7 +347,7 @@ function addCaption(c: Caption): void {
 
 // ---- screen → actions
 
-els.session.onclick = () => (state.sessionOn ? api.stopSession() : api.startSession())
+els.session.onclick = () => api.startSession()
 els.demo.onclick = () => api.setDemo(!state.demo)
 els.church.onchange = () => api.updateSettings({ church: els.church.value })
 els.title.onchange = () => api.updateSettings({ title: els.title.value })
@@ -359,6 +367,12 @@ els.boost.onchange = () => api.updateSettings({ boostChurchWords: els.boost.chec
 navigator.mediaDevices.addEventListener('devicechange', () => void refreshDevices())
 void refreshDevices()
 els.provider.onchange = () => api.updateSettings({ provider: els.provider.value as ProviderId })
+els.setupTranslation.onclick = async () => {
+  if (state.settings.provider === 'demo') render(await api.updateSettings({ provider: 'google' }))
+  const target = els.keyRow.hidden ? els.provider : els.apiKey
+  target.scrollIntoView({ block: 'center' })
+  target.focus()
+}
 els.model.onchange = () => api.updateSettings({ model: els.model.value })
 els.ollamaUrl.onchange = () => api.updateSettings({ ollamaUrl: els.ollamaUrl.value })
 els.keep.onchange = () => api.updateSettings({ keep: els.keep.value.split(',') })

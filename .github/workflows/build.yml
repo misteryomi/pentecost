@@ -44,9 +44,22 @@ jobs:
       - run: npm run build -w @pentecost/listener
       - name: Build installer
         working-directory: apps/desktop
-        run: node scripts/build.mjs && npx electron-builder ${{ matrix.target }} --publish never
+        shell: bash
+        run: |
+          # Without a certificate, sign the Mac app ad hoc: an app with no valid signature
+          # is reported as "damaged" on Apple silicon and can't be opened at all.
+          # Secrets that aren't set arrive as empty strings, which electron-builder misreads
+          # (an empty CSC_LINK becomes "this folder"), so remove them.
+          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!v}" ]; then unset "$v"; fi
+          done
+          extra=""
+          if [ "$RUNNER_OS" = macOS ] && [ -z "${CSC_LINK:-}" ]; then extra="-c.mac.identity=-"; fi
+          node scripts/build.mjs && npx electron-builder ${{ matrix.target }} --publish never $extra
         env:
           # Unsigned until certificates are added as repository secrets (see docs/releasing.md).
+          # Sign pull-request builds too, so their DMG can be tried before a release.
+          CSC_FOR_PULL_REQUEST: 'true'
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CERT_P12 && 'true' || 'false' }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}

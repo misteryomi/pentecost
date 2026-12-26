@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, powerSaveBlocker, session, shell, systemPreferences } from 'electron'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
@@ -34,7 +34,7 @@ let ollamaPull: AbortController | null = null
 const demoTranslator = new FixtureTranslator(demoTranslationTable())
 let translator: Translator = demoTranslator
 
-const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncrypted'> = {
+const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncrypted' | 'canTranslate'> = {
   sessionOn: false,
   relay: 'off',
   joinUrl: null,
@@ -165,6 +165,7 @@ function snapshot(): AppState {
     available: availableLanguages(settings.value.source).map((code) => LANGUAGES[code]!),
     providers: PROVIDERS.map((p) => ({ ...p, hasKey: p.needsKey ? secrets.has(p.id) : true })),
     keysEncrypted: secrets.encrypted,
+    canTranslate: translator !== demoTranslator,
   }
 }
 
@@ -172,7 +173,19 @@ function emit(event: AppEvent): void {
   win?.webContents.send(IPC.event, event)
 }
 
+let awake: number | null = null
+
+/** The computer and its screen stay on while listening, so a service isn't cut off by sleep. */
+function keepAwake(on: boolean): void {
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep')
+  else if (!on && awake !== null) {
+    powerSaveBlocker.stop(awake)
+    awake = null
+  }
+}
+
 function pushState(): AppState {
+  keepAwake(state.speech.listening)
   const s = snapshot()
   emit({ type: 'state', state: s })
   return s
@@ -220,7 +233,7 @@ async function startSession(): Promise<AppState> {
     }
   } catch (error) {
     const message = (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
-      ? `Port ${s.localPort} is already in use. Close the other program or change the port.`
+      ? `Port ${s.localPort} is already in use. Is Pentecost already open in another window? Close the other copy, then click Try again.`
       : s.mode === 'internet'
         ? 'Enter the relay address, for example https://relay.example.org'
         : (error as Error).message
@@ -269,6 +282,8 @@ function registerIpc(): void {
     const translatorChanged = before.provider !== next.provider || before.model !== next.model || before.ollamaUrl !== next.ollamaUrl
     if (translatorChanged) rebuildTranslator()
     if (before.provider !== next.provider || before.ollamaUrl !== next.ollamaUrl) void refreshModels()
+    const speechChanged = before.source !== next.source || before.boostChurchWords !== next.boostChurchWords || before.keep.join('\n') !== next.keep.join('\n')
+    if (speechChanged) preloadSpeech()
     if (state.sessionOn) {
       const deliveryChanged = before.mode !== next.mode || before.relayUrl !== next.relayUrl || before.localPort !== next.localPort
       if (deliveryChanged) return stopSession().then(startSession)
@@ -369,6 +384,7 @@ async function downloadSpeechModel(): Promise<AppState> {
       pushState()
     }, modelDownload.signal)
     Object.assign(state.speech, { model: 'ready', progress: null })
+    preloadSpeech()
   } catch (error) {
     const aborted = (error as Error).name === 'AbortError'
     Object.assign(state.speech, { model: 'missing', progress: null, error: aborted ? null : `Download failed: ${(error as Error).message}` })
@@ -376,6 +392,17 @@ async function downloadSpeechModel(): Promise<AppState> {
     modelDownload = null
   }
   return pushState()
+}
+
+/** What the recognizer listens for, from the settings. */
+function speechSettings(): [language: string, churchWords: string[] | null] {
+  const s = settings.value
+  return [s.source, s.boostChurchWords ? s.keep : null]
+}
+
+/** Load the speech model ahead of time, so Start listening hears the very first words. */
+function preloadSpeech(): void {
+  if (state.speech.model === 'ready' && !state.speech.listening && !state.speech.starting) void speech.preload(...speechSettings())
 }
 
 async function startListening(): Promise<AppState> {
@@ -388,7 +415,7 @@ async function startListening(): Promise<AppState> {
   Object.assign(state.speech, { starting: true, error: null })
   pushState()
   try {
-    await speech.start(settings.value.source, settings.value.boostChurchWords ? settings.value.keep : null)
+    await speech.start(...speechSettings())
     state.speech.listening = true
   } catch (error) {
     state.speech.error = (error as Error).message
@@ -404,12 +431,14 @@ async function stopListening(): Promise<void> {
   state.speech.listening = false
   pushState() // the window stops the microphone first
   await speech.stop()
+  preloadSpeech() // ready for the next Start listening
 }
 
 function setupSpeech(): void {
   speechModel = new SpeechModel(join(app.getPath('userData'), 'models', 'nemotron-3.5-streaming'))
   speech = new SpeechInput(join(__dirname, 'speech-worker.cjs'), speechModel, join(app.getPath('userData'), 'hotwords.txt'))
   if (speechModel.isReady()) state.speech.model = 'ready'
+  preloadSpeech()
   speech.on('partial', (text) => {
     if (text) pipeline.partial(text)
   })
@@ -465,11 +494,22 @@ async function selfTest(wavPath: string): Promise<void> {
     out(`listener page: ${existsSync(join(LISTENER_DIST, 'index.html')) ? 'found' : 'MISSING'} (${LISTENER_DIST})`)
     if (!speechModel.isReady()) throw new Error('speech model not downloaded')
     const heard: string[] = []
+    const t0 = Date.now()
+    const at = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`
     speech.on('final', (t) => heard.push(t))
+    speech.on('partial', (t) => t && out(`${at()} partial: ${t}`))
+    // The same path as the app: load in advance, then start (which reuses the loaded model).
+    await speech.preload('en', ['Pastor Ade'])
+    out(`${at()} model loaded`)
     await speech.start('en', ['Pastor Ade'])
     const wav = readFileSync(wavPath)
     const data = wav.subarray(wav.indexOf(Buffer.from('data')) + 8)
-    for (let i = 0; i < data.length; i += 3200) speech.push(new Uint8Array(data.subarray(i, i + 3200)))
+    // 100 ms chunks at real speed, as the microphone sends them.
+    for (let i = 0; i < data.length; i += 3200) {
+      speech.push(new Uint8Array(data.subarray(i, i + 3200)))
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    out(`${at()} audio finished`)
     await speech.stop()
     for (const t of heard) out(`heard: ${t}`)
     app.exit(heard.length ? 0 : 1)
@@ -478,6 +518,14 @@ async function selfTest(wavPath: string): Promise<void> {
     app.exit(1)
   }
 }
+
+// One copy at a time: a second copy couldn't serve phones on the same port.
+if (!process.env.PENTECOST_SELFTEST_WAV && !app.requestSingleInstanceLock()) app.quit()
+app.on('second-instance', () => {
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+})
 
 app.whenReady().then(() => {
   settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
@@ -496,6 +544,8 @@ app.whenReady().then(() => {
   void detectOllama()
   registerIpc()
   createWindow()
+  // The session runs whenever the app is open: phones can join straight away.
+  void startSession()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

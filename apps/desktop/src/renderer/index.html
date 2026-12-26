@@ -17,7 +17,7 @@
       <div class="spacer"></div>
       <button id="demo" type="button" class="secondary" disabled>Play demo sermon</button>
       <button id="listen" type="button" class="secondary" disabled>Start listening</button>
-      <button id="session" type="button" class="primary">Start session</button>
+      <button id="session" type="button" class="primary" hidden>Try again</button>
     </header>
 
     <div class="layout">
@@ -80,15 +80,19 @@
           <h2>Live transcript</h2>
           <span class="muted">What was said, and what each language receives</span>
         </div>
+        <div id="setup-notice" class="notice" role="status" hidden>
+          <span id="setup-notice-text"></span>
+          <button id="setup-translation" type="button" class="primary">Set up translation</button>
+        </div>
         <div id="feed" class="feed-body">
-          <p id="feed-empty" class="muted empty">Start a session, then play the demo sermon to see captions flow to phones.</p>
+          <p id="feed-empty" class="muted empty">Click Start listening, or play the demo sermon, to see captions flow to phones.</p>
         </div>
       </main>
 
       <aside class="panel join" aria-label="How listeners join">
         <div id="qr-box" class="qr-box">
           <img id="qr" alt="QR code for listeners to join" hidden />
-          <p id="qr-empty" class="muted">The QR code appears when the session starts.</p>
+          <p id="qr-empty" class="muted">The QR code appears once phones can connect.</p>
         </div>
         <p id="join-url" class="join-url"></p>
         <div class="row">
