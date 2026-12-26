@@ -15,7 +15,8 @@ export function defaultSettings(): Settings {
     localPort: 8787,
     room: newRoomId('church'),
     key: randomBytes(24).toString('hex'),
-    provider: 'demo',
+    // Until a key is added, the demo sermon still plays with its prepared translations.
+    provider: 'google',
     model: '',
     ollamaUrl: 'http://127.0.0.1:11434',
     keep: [],

@@ -40,6 +40,9 @@ const els = {
   modelRow: $('model-row'),
   model: $<HTMLSelectElement>('model'),
   translationError: $('translation-error'),
+  setupNotice: $('setup-notice'),
+  setupNoticeText: $('setup-notice-text'),
+  setupTranslation: $<HTMLButtonElement>('setup-translation'),
   keep: $<HTMLInputElement>('keep'),
   relayRow: $('relay-url-row'),
   relayUrl: $<HTMLInputElement>('relay-url'),
@@ -138,7 +141,12 @@ function renderTranslation(next: AppState): void {
   )
   els.provider.value = s.provider
   els.providerNote.textContent = info?.note ?? ''
-  els.languagesHint.textContent = s.provider === 'demo' ? 'The demo only has translations for these languages. Connect an AI provider for more.' : ''
+  els.languagesHint.textContent = next.canTranslate ? '' : 'The demo only has translations for these languages. Set up translation for more.'
+
+  els.setupNotice.hidden = next.canTranslate
+  els.setupNoticeText.textContent = `Translation isn’t set up yet, so phones will only show what is said, not a translation. ${
+    s.provider === 'ollama' ? 'Finish setting up Ollama under Translation.' : info?.needsKey && !info.hasKey ? `Add your key for ${info.name}.` : info?.needsKey ? 'Your key is saved, but no model is chosen. Check the internet connection.' : 'Add a free Google key.'
+  }`
 
   els.keyRow.hidden = !info?.needsKey
   if (info?.needsKey) {
@@ -359,6 +367,12 @@ els.boost.onchange = () => api.updateSettings({ boostChurchWords: els.boost.chec
 navigator.mediaDevices.addEventListener('devicechange', () => void refreshDevices())
 void refreshDevices()
 els.provider.onchange = () => api.updateSettings({ provider: els.provider.value as ProviderId })
+els.setupTranslation.onclick = async () => {
+  if (state.settings.provider === 'demo') render(await api.updateSettings({ provider: 'google' }))
+  const target = els.keyRow.hidden ? els.provider : els.apiKey
+  target.scrollIntoView({ block: 'center' })
+  target.focus()
+}
 els.model.onchange = () => api.updateSettings({ model: els.model.value })
 els.ollamaUrl.onchange = () => api.updateSettings({ ollamaUrl: els.ollamaUrl.value })
 els.keep.onchange = () => api.updateSettings({ keep: els.keep.value.split(',') })

@@ -70,6 +70,8 @@ export interface AppState {
   models: string[]
   /** false when the OS offers no keychain, so keys are stored unencrypted. */
   keysEncrypted: boolean
+  /** false until a real translator is set up: only the demo sermon can be translated. */
+  canTranslate: boolean
   /** The latest translation problem, cleared when translation works again. */
   translationError: string | null
   speech: SpeechState

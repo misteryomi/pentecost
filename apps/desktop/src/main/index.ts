@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, powerSaveBlocker, session, shell, systemPreferences } from 'electron'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import QRCode from 'qrcode'
@@ -34,7 +34,7 @@ let ollamaPull: AbortController | null = null
 const demoTranslator = new FixtureTranslator(demoTranslationTable())
 let translator: Translator = demoTranslator
 
-const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncrypted'> = {
+const state: Omit<AppState, 'settings' | 'available' | 'providers' | 'keysEncrypted' | 'canTranslate'> = {
   sessionOn: false,
   relay: 'off',
   joinUrl: null,
@@ -165,6 +165,7 @@ function snapshot(): AppState {
     available: availableLanguages(settings.value.source).map((code) => LANGUAGES[code]!),
     providers: PROVIDERS.map((p) => ({ ...p, hasKey: p.needsKey ? secrets.has(p.id) : true })),
     keysEncrypted: secrets.encrypted,
+    canTranslate: translator !== demoTranslator,
   }
 }
 
@@ -172,7 +173,19 @@ function emit(event: AppEvent): void {
   win?.webContents.send(IPC.event, event)
 }
 
+let awake: number | null = null
+
+/** The computer and its screen stay on while listening, so a service isn't cut off by sleep. */
+function keepAwake(on: boolean): void {
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep')
+  else if (!on && awake !== null) {
+    powerSaveBlocker.stop(awake)
+    awake = null
+  }
+}
+
 function pushState(): AppState {
+  keepAwake(state.speech.listening)
   const s = snapshot()
   emit({ type: 'state', state: s })
   return s

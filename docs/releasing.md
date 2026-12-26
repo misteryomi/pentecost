@@ -31,7 +31,7 @@ This runs a 16 kHz mono WAV file through the installed speech engine and prints 
 
 Unsigned installers work, but they show warnings that will put churches off:
 
-- **Mac:** "Pentecost can't be opened because Apple cannot check it." Users must right-click the app and choose Open, or allow it in System Settings.
+- **Mac:** "Pentecost can't be opened because Apple cannot check it." Users must try to open it once, then click **Open Anyway** in System Settings > Privacy & Security. (Right-click > Open no longer works since macOS Sequoia.)
 - **Windows:** SmartScreen shows "Windows protected your PC". Users must click More info, then Run anyway.
 
 For the pilot, unsigned builds with written instructions are acceptable. Before a public release, sign both.
