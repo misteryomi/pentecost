@@ -97,6 +97,10 @@ async function refreshModels(): Promise<{ ok: boolean; error?: string }> {
     pushState()
     return { ok: true }
   }
+  if (s.provider === 'ollama' && state.ollama.running === false) {
+    state.ollama.running = null // shows that it is looking
+    pushState()
+  }
   try {
     const models = await listModels(s.provider, key, s.ollamaUrl)
     if (s.provider === 'ollama') state.ollama.running = true

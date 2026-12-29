@@ -11,6 +11,13 @@ export const RECOMMENDED_OLLAMA_MODELS = [
   { tag: 'gemma4:e4b', size: 'about 7 GB', note: 'General model; translates all languages in one go. Needs 12 GB of memory.' },
 ] as const
 
+/**
+ * Just after it opens, Ollama accepts connections but can take 30 seconds to answer while it
+ * looks for a GPU. When it isn't running at all the connection is refused at once, so waiting
+ * this long only costs time when it is starting.
+ */
+const LOCAL_START_TIMEOUT_MS = 45_000
+
 /** Where Ollama runs: this computer, or Ollama's cloud with an API key. */
 export interface OllamaHost {
   baseUrl: string
@@ -99,7 +106,7 @@ interface TagsResponse {
  */
 export async function listOllamaModels(host: OllamaHost): Promise<string[]> {
   if (isCloud(host)) await checkCloudKey(host)
-  const res = await ollamaFetch(host, '/api/tags', { method: 'GET' }, isCloud(host) ? 15_000 : 3_000)
+  const res = await ollamaFetch(host, '/api/tags', { method: 'GET' }, isCloud(host) ? 15_000 : LOCAL_START_TIMEOUT_MS)
   const json = (await res.json()) as TagsResponse
   const models = (json.models ?? []).filter((m) => isCloud(host) || (!m.remote_model && !m.remote_host)).map((m) => m.name)
   // Translation models first.

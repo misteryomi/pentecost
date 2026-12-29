@@ -118,6 +118,19 @@ describe('ollama', () => {
     assert.deepEqual(progress, ['250/1000', '3250/4000', '4000/4000'])
   })
 
+  it('waits for Ollama while it is still starting', async () => {
+    const slow = createServer((_req, res) => {
+      setTimeout(() => res.end(JSON.stringify({ models: [{ name: 'translategemma:4b' }] })), 4_000)
+    })
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = slow.address() as { port: number }
+      assert.deepEqual(await listOllamaModels({ baseUrl: `http://127.0.0.1:${port}` }), ['translategemma:4b'])
+    } finally {
+      slow.close()
+    }
+  })
+
   it('says plainly when Ollama is not running', async () => {
     await assert.rejects(listOllamaModels({ baseUrl: 'http://127.0.0.1:9' }), /Is it installed and running/)
   })

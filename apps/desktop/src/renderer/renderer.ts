@@ -191,7 +191,7 @@ function renderOllamaHelp(next: AppState): void {
     return
   }
   if (o.running === null) {
-    els.ollamaHelp.replaceChildren(el('p', { className: 'hint' }, 'Looking for Ollama on this computer…'))
+    els.ollamaHelp.replaceChildren(el('p', { className: 'hint' }, 'Looking for Ollama on this computer… If you just opened it, this can take up to a minute.'))
     return
   }
 
