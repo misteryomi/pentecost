@@ -12,8 +12,12 @@ export interface BibleText {
 export interface PipelineOptions {
   translator: () => Translator
   source: () => LangCode
-  /** Languages to translate each sentence into. */
+  /** Languages listeners can pick. */
   targets: () => LangCode[]
+  /** The offered languages worth translating into right now. Default: all of them. */
+  wanted?: (offered: LangCode[]) => LangCode[]
+  /** Sentences translated at the same time. Default 1. */
+  concurrency?: () => number
   keep: () => string[]
   publish: (caption: Caption) => void
   /** Called with null after a sentence translates cleanly, so the UI can clear an old error. */
@@ -21,15 +25,38 @@ export interface PipelineOptions {
 }
 
 const CONTEXT_SENTENCES = 4
+/**
+ * Only the newest sentences are translated. When translation can't keep up, older waiting
+ * sentences are skipped, so phones stay close to what is being said. Someone who starts
+ * following a new language gets these sentences too.
+ */
+export const RECENT_SENTENCES = 4
+
+interface Sentence {
+  seq: number
+  text: string
+  source: LangCode
+  context: string[]
+  /** Languages already translated, or being translated. Each is tried once. */
+  handled: Set<LangCode>
+}
+
+/** With nobody following yet, translate one language so the operator can see it working. */
+export function followedLanguages(offered: LangCode[], listeners: Record<LangCode, number>): LangCode[] {
+  const followed = offered.filter((lang) => (listeners[lang] ?? 0) > 0)
+  return followed.length ? followed : offered.slice(0, 1)
+}
 
 /**
  * Turns spoken sentences into captions: the source text while it is being said, then a
- * translation in each offered language. Each sentence goes to the translator once, for all
- * languages together, however many people are listening.
+ * translation in each language being followed. All languages of a sentence go to the
+ * translator together, however many people are listening.
  */
 export class Pipeline {
   private seq = 1
   private readonly context: string[] = []
+  private recent: Sentence[] = []
+  private active = 0
 
   constructor(private readonly opts: PipelineOptions) {}
 
@@ -51,15 +78,54 @@ export class Pipeline {
     const source = this.opts.source()
     this.opts.publish(this.caption(source, text, true, seq))
 
-    const targets = this.opts.targets().filter((t) => t !== source)
-    const toTranslate: LangCode[] = []
-    for (const target of targets) {
-      const bible = bibleTexts?.[target]
-      if (bible) this.opts.publish({ ...this.caption(target, bible.text, true, seq), verse: { ref: bible.ref, bible: bible.bible } })
-      else toTranslate.push(target)
+    const handled = new Set<LangCode>()
+    for (const target of this.opts.targets()) {
+      const bible = target === source ? undefined : bibleTexts?.[target]
+      if (!bible) continue
+      this.opts.publish({ ...this.caption(target, bible.text, true, seq), verse: { ref: bible.ref, bible: bible.bible } })
+      handled.add(target)
     }
-    if (toTranslate.length === 0) return
 
+    this.recent.push({ seq, text, source, context, handled })
+    while (this.recent.length > RECENT_SENTENCES) {
+      const old = this.recent.shift()!
+      if (old.source === source && !old.handled.size) console.warn(`translation is behind: skipped sentence ${old.seq}`)
+    }
+    await this.translateWaiting()
+  }
+
+  /**
+   * Translates what is waiting, oldest first, unless enough sentences are already being
+   * translated. Also call it when listeners change, to catch up a newly followed language.
+   */
+  async translateWaiting(): Promise<void> {
+    while (this.active < Math.max(1, this.opts.concurrency?.() ?? 1)) {
+      const job = this.nextJob()
+      if (!job) return
+      this.active++
+      try {
+        await this.translate(job.sentence, job.targets)
+      } finally {
+        this.active--
+      }
+    }
+  }
+
+  private nextJob(): { sentence: Sentence; targets: LangCode[] } | null {
+    const source = this.opts.source()
+    const offered = this.opts.targets().filter((t) => t !== source)
+    const wanted = this.opts.wanted?.(offered) ?? offered
+    for (const sentence of this.recent) {
+      if (sentence.source !== source) continue // said before the preaching language was changed
+      const targets = wanted.filter((t) => !sentence.handled.has(t))
+      if (!targets.length) continue
+      for (const t of targets) sentence.handled.add(t)
+      return { sentence, targets }
+    }
+    return null
+  }
+
+  private async translate({ seq, text, source, context }: Sentence, toTranslate: LangCode[]): Promise<void> {
     try {
       const translations = await this.opts.translator().translate({ text, source, targets: toTranslate, context, keep: this.opts.keep() })
       const missing: LangCode[] = []
