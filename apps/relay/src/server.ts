@@ -158,7 +158,14 @@ export async function startRelay(options: RelayOptions = {}): Promise<Relay> {
     }
   }, HEARTBEAT_MS)
 
-  await new Promise<void>((done) => server.listen(port, host, done))
+  // Reject (rather than hang) when the port is taken, so the app can say so.
+  await new Promise<void>((done, fail) => {
+    server.once('error', fail)
+    server.listen(port, host, () => {
+      server.off('error', fail)
+      done()
+    })
+  })
 
   return {
     port: (server.address() as AddressInfo).port,

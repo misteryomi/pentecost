@@ -87,8 +87,8 @@ function render(next: AppState): void {
   els.status.textContent = next.relay === 'error' && next.relayDetail ? next.relayDetail : STATUS_TEXT[next.relay]
   els.status.className = `pill ${next.relay === 'live' ? 'live' : next.relay === 'error' ? 'error' : next.relay === 'off' ? '' : 'warn'}`
 
-  els.session.textContent = next.sessionOn ? 'End session' : 'Start session'
-  els.session.classList.toggle('stop', next.sessionOn)
+  // The session starts with the app; the button only appears if starting it failed.
+  els.session.hidden = next.sessionOn
   els.demo.disabled = !next.sessionOn
   els.demo.textContent = next.demo ? 'Stop demo sermon' : 'Play demo sermon'
 
@@ -191,7 +191,7 @@ function renderOllamaHelp(next: AppState): void {
     return
   }
   if (o.running === null) {
-    els.ollamaHelp.replaceChildren(el('p', { className: 'hint' }, 'Looking for Ollama on this computer…'))
+    els.ollamaHelp.replaceChildren(el('p', { className: 'hint' }, 'Looking for Ollama on this computer… If you just opened it, this can take up to a minute.'))
     return
   }
 
@@ -234,7 +234,7 @@ function renderSpeech(next: AppState): void {
   els.listen.disabled = !next.sessionOn || sp.model !== 'ready' || sp.starting
   els.listen.textContent = sp.starting ? 'Starting…' : sp.listening ? 'Stop listening' : 'Start listening'
   els.listen.classList.toggle('listening', sp.listening)
-  els.listen.title = sp.model !== 'ready' ? 'Download the speech model first (Sound in).' : !next.sessionOn ? 'Start a session first.' : ''
+  els.listen.title = sp.model !== 'ready' ? 'Download the speech model first (Sound in).' : !next.sessionOn ? 'Phones can’t connect yet. See the message at the top.' : ''
 
   if (!sp.supported) {
     els.speechModel.replaceChildren(el('p', { className: 'hint' }, 'Speech recognition does not run on this computer yet (Intel Macs are not supported). The demo sermon still works.'))
@@ -339,7 +339,7 @@ function addCaption(c: Caption): void {
 
 // ---- screen → actions
 
-els.session.onclick = () => (state.sessionOn ? api.stopSession() : api.startSession())
+els.session.onclick = () => api.startSession()
 els.demo.onclick = () => api.setDemo(!state.demo)
 els.church.onchange = () => api.updateSettings({ church: els.church.value })
 els.title.onchange = () => api.updateSettings({ title: els.title.value })

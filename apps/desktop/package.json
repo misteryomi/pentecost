@@ -13,7 +13,7 @@
     "test": "node --import tsx --test test/*.test.ts",
     "eval:speech": "tsx eval/speech.ts",
     "dist": "node scripts/build.mjs && electron-builder --publish never",
-    "dist:mac": "node scripts/build.mjs && electron-builder --mac --arm64 --publish never"
+    "dist:mac": "node scripts/build.mjs && electron-builder --mac --arm64 --publish never -c.mac.identity=-"
   },
   "dependencies": {
     "sherpa-onnx-node": "^2.0.3"
