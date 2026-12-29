@@ -95,7 +95,7 @@ export class Pipeline {
   }
 
   /**
-   * Translates what is waiting, oldest first, unless enough sentences are already being
+   * Translates what is waiting, new sentences before catching up, unless enough sentences are already being
    * translated. Also call it when listeners change, to catch up a newly followed language.
    */
   async translateWaiting(): Promise<void> {
@@ -115,7 +115,10 @@ export class Pipeline {
     const source = this.opts.source()
     const offered = this.opts.targets().filter((t) => t !== source)
     const wanted = this.opts.wanted?.(offered) ?? offered
-    for (const sentence of this.recent) {
+    // New sentences first: catching up someone who just joined must not delay everyone else.
+    const live = this.recent.filter((s) => !s.handled.size)
+    const catchUp = this.recent.filter((s) => s.handled.size)
+    for (const sentence of [...live, ...catchUp]) {
       if (sentence.source !== source) continue // said before the preaching language was changed
       const targets = wanted.filter((t) => !sentence.handled.has(t))
       if (!targets.length) continue

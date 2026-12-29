@@ -185,6 +185,18 @@ describe('translating on demand', () => {
     assert.deepEqual(published.filter((c) => c.lang === 'fr').map((c) => c.seq), [1, 2])
   })
 
+  it('puts new sentences ahead of catching up', async () => {
+    const { t, pipeline, listeners, finishAll } = manual({ es: 1 })
+    void pipeline.final('One.')
+    void pipeline.final('Two.')
+    await finishAll()
+    listeners.fr = 1
+    void pipeline.translateWaiting()
+    void pipeline.final('Three.')
+    await finishAll()
+    assert.deepEqual(t.calls.slice(2).map((c) => `${c.text}${c.targets}`), ['One.fr', 'Three.es,fr', 'Two.fr'])
+  })
+
   it('translates no more sentences at once than allowed', async () => {
     const { t, pipeline, finishAll } = manual({ es: 1 }, 2)
     for (const s of ['A', 'B', 'C']) void pipeline.final(s)
