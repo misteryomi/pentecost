@@ -138,7 +138,7 @@ function renderTranslation(next: AppState): void {
   )
   els.provider.value = s.provider
   els.providerNote.textContent = info?.note ?? ''
-  els.languagesHint.textContent = s.provider === 'demo' ? 'The demo only has translations for these languages. Connect an AI provider for more.' : ''
+  els.languagesHint.textContent = s.provider === 'demo' ? 'The demo only has translations for these languages. Connect an AI provider for more.' : 'Only languages someone is following on a phone are translated. Until then, just the first one is, so you can check it works.'
 
   els.keyRow.hidden = !info?.needsKey
   if (info?.needsKey) {

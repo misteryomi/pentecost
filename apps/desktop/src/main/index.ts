@@ -7,7 +7,7 @@ import { startRelay, type Relay } from '@pentecost/relay/server'
 import { IPC, type AppEvent, type AppState, type ProviderId, type Settings } from '../shared/ipc.ts'
 import { demoTranslationTable } from './demo-sermon.ts'
 import { DemoSpeaker } from './demo-speaker.ts'
-import { Pipeline } from './pipeline.ts'
+import { Pipeline, followedLanguages } from './pipeline.ts'
 import { RelayPublisher } from './publisher.ts'
 import { SecretStore } from './secrets.ts'
 import { SettingsStore } from './settings.ts'
@@ -52,6 +52,10 @@ const pipeline = new Pipeline({
   translator: () => translator,
   source: () => settings.value.source,
   targets: () => offeredLanguages(settings.value),
+  // The demo's translations are ready-made, so there is nothing to save by leaving any out.
+  wanted: (offered) => (translator === demoTranslator ? offered : followedLanguages(offered, state.listeners)),
+  // A model on this computer does one thing at a time; online providers can overlap sentences.
+  concurrency: () => (translator.id === 'ollama' ? 1 : 3),
   keep: () => settings.value.keep,
   publish: (caption: Caption) => {
     publisher?.publish(caption)
@@ -248,6 +252,7 @@ async function startSession(): Promise<AppState> {
     state.listeners = listeners
     state.totalListeners = total
     pushState()
+    void pipeline.translateWaiting() // someone may have picked a language nobody was following
   })
   publisher.start()
   return pushState()

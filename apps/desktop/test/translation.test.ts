@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { Caption } from '@pentecost/protocol'
-import { Pipeline } from '../src/main/pipeline.ts'
+import { Pipeline, RECENT_SENTENCES, followedLanguages } from '../src/main/pipeline.ts'
 import { outputSchema, parseTranslations, userMessage } from '../src/main/translation/prompt.ts'
 import { looksLikeLanguage } from '../src/main/translation/script-check.ts'
 import type { TranslationRequest, Translations, Translator } from '../src/main/translation/types.ts'
@@ -126,5 +126,82 @@ describe('wrong-script check', () => {
     await pipeline.final('Grace.')
     assert.deepEqual(published.map((c) => c.lang), ['en', 'ar'])
     assert.match(results[0]!.message, /can't translate into Yorùbá/)
+  })
+})
+
+describe('translating on demand', () => {
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+  /** A pipeline whose translator answers only when told to. */
+  function manual(listeners: Record<string, number>, concurrency = 1) {
+    const waiting: Array<() => void> = []
+    const t = new FakeTranslator((req) => new Promise((resolve) => waiting.push(() => resolve(Object.fromEntries(req.targets.map((l) => [l, `${l}:${req.text}`]))))))
+    const published: Caption[] = []
+    const pipeline = new Pipeline({
+      translator: () => t,
+      source: () => 'en',
+      targets: () => ['pl', 'es', 'fr'],
+      wanted: (offered) => followedLanguages(offered, listeners),
+      concurrency: () => concurrency,
+      keep: () => [],
+      publish: (c) => published.push(c),
+    })
+    const finishAll = async () => {
+      while (waiting.length) {
+        waiting.shift()!()
+        await tick()
+      }
+    }
+    return { t, pipeline, published, listeners, finishAll }
+  }
+
+  it('picks the followed languages, or the first one when nobody is following', () => {
+    assert.deepEqual(followedLanguages(['pl', 'es', 'fr'], { es: 2, fr: 0 }), ['es'])
+    assert.deepEqual(followedLanguages(['pl', 'es'], { de: 1 }), ['pl'])
+    assert.deepEqual(followedLanguages([], {}), [])
+  })
+
+  it('skips the oldest waiting sentences when translation falls behind', async () => {
+    const { t, pipeline, published, finishAll } = manual({ es: 1 })
+    const total = RECENT_SENTENCES + 4
+    for (let i = 1; i <= total; i++) void pipeline.final(`S${i}`)
+    await finishAll()
+    // The first was already being translated; after that, only the newest.
+    const newest = Array.from({ length: RECENT_SENTENCES }, (_, i) => `S${total - RECENT_SENTENCES + 1 + i}`)
+    assert.deepEqual(t.calls.map((c) => c.text), ['S1', ...newest])
+    assert.equal(published.filter((c) => c.lang === 'en').length, total, 'everything said is still shown')
+  })
+
+  it('catches up a newly followed language without repeating the others', async () => {
+    const { t, pipeline, published, listeners, finishAll } = manual({ es: 1 })
+    void pipeline.final('One.')
+    void pipeline.final('Two.')
+    await finishAll()
+    listeners.fr = 1
+    void pipeline.translateWaiting()
+    void pipeline.translateWaiting()
+    await finishAll()
+    assert.deepEqual(t.calls.map((c) => `${c.text}${c.targets}`), ['One.es', 'Two.es', 'One.fr', 'Two.fr'])
+    assert.deepEqual(published.filter((c) => c.lang === 'fr').map((c) => c.seq), [1, 2])
+  })
+
+  it('puts new sentences ahead of catching up', async () => {
+    const { t, pipeline, listeners, finishAll } = manual({ es: 1 })
+    void pipeline.final('One.')
+    void pipeline.final('Two.')
+    await finishAll()
+    listeners.fr = 1
+    void pipeline.translateWaiting()
+    void pipeline.final('Three.')
+    await finishAll()
+    assert.deepEqual(t.calls.slice(2).map((c) => `${c.text}${c.targets}`), ['One.fr', 'Three.es,fr', 'Two.fr'])
+  })
+
+  it('translates no more sentences at once than allowed', async () => {
+    const { t, pipeline, finishAll } = manual({ es: 1 }, 2)
+    for (const s of ['A', 'B', 'C']) void pipeline.final(s)
+    assert.equal(t.calls.length, 2)
+    await finishAll()
+    assert.equal(t.calls.length, 3)
   })
 })
